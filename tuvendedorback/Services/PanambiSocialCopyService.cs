@@ -120,19 +120,25 @@ public static class PanambiSocialCopyService
             $"Entrega inicial: Gs. {plan.EntregaInicial.ToString("N0", CultureInfo.GetCultureInfo("es-PY"))}" : string.Empty;
         var contadoTexto = tieneContado ?
             $"💰 Precio contado: Gs. {contado!.Value.ToString("N0", CultureInfo.GetCultureInfo("es-PY"))}" : string.Empty;
+        // Enlace de consulta directo al bot Panambí, personalizado por modelo.
+        // Usar exclusivamente el número público del bot: no redirigir al
+        // contacto alternativo ni inventar un destino si la configuración cambia.
+        const string telefonoBot = "595982121269";
+        var mensajeConsulta = $"Hola, quiero consultar por la {nombre}.";
+        var urlWhatsApp = $"https://wa.me/{telefonoBot}?text={Uri.EscapeDataString(mensajeConsulta)}";
+
         // Solamente las condiciones comerciales verificadas pueden incluirse.
-        // No incluir promociones, disponibilidad, características no confirmadas
-        // ni enlaces a otras redes o sitios, según las plantillas del negocio.
+        // El enlace de WhatsApp es un canal de consulta, no otra red social.
         var lineas = new[] {
             titulo, mensaje, cuota, entrega, contadoTexto,
             plan is null ? null : "Financiación sujeta a evaluación y condiciones vigentes.",
             llamado,
             "📞 0991 645 806",
             "📞 0982 121 269",
+            $"📲 Consultá directamente por WhatsApp: {urlWhatsApp}",
             string.Join(" ", etiquetas)
         }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
 
-        string? urlWhatsApp = null;
         string? urlProducto = null;
         // En el chat destacamos título y montos; en el post de Meta no enviamos
         // marcadores de formato propios de WhatsApp.
