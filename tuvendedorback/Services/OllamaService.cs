@@ -405,15 +405,15 @@ public class OllamaService
         }
 
         // Modo aislado para el publicador. No altera el análisis de clientes.
-        var esPublicidad =
-            string.Equals(
-                textoAcompaniante?.Trim(),
-                "#PANAMBI_SOCIAL_PUBLICIDAD",
-                StringComparison.OrdinalIgnoreCase);
-
-        var dimensionObjetivo = esPublicidad
-            ? Math.Min(_visionMaxDimension, 768)
-            : _visionMaxDimension;
+        var esRelectura = string.Equals(
+            textoAcompaniante?.Trim(), "#PANAMBI_SOCIAL_RELECTURA",
+            StringComparison.OrdinalIgnoreCase);
+        var esPublicidad = esRelectura || string.Equals(
+            textoAcompaniante?.Trim(), "#PANAMBI_SOCIAL_PUBLICIDAD",
+            StringComparison.OrdinalIgnoreCase);
+        var dimensionObjetivo = esRelectura
+            ? Math.Min(_visionMaxDimension, 896)
+            : esPublicidad ? Math.Min(_visionMaxDimension, 768) : _visionMaxDimension;
 
         try
         {
@@ -421,6 +421,7 @@ public class OllamaService
                 OptimizarImagenParaVision(
                     imagenBase64,
                     dimensionObjetivo,
+                    esRelectura,
                     out var anchoOriginal,
                     out var altoOriginal,
                     out var anchoFinal,
@@ -494,7 +495,16 @@ public class OllamaService
                 - Mantené la respuesta breve para asegurar que el JSON cierre correctamente.
                 """;
 
-            var prompt = esPublicidad
+            var prompt = esRelectura
+                ? """
+                  Este es un recorte de la franja inferior de un flyer de motos.
+                  Buscá el modelo y versión IMPRESOS cerca del precio o cuota.
+                  NO deduzcas el modelo por la forma de la moto. Si no se ve, modelo=null.
+                  Respondé SOLO JSON compacto, sin markdown:
+                  {"esMoto":true,"tipoContenido":"MOTO","marca":"KENTON","modelo":null,"textoVisible":null,"confianza":0.0}
+                  No inventes el modelo ni la versión. Copiá literalmente lo que se lea.
+                  """
+                : esPublicidad
                 ? """
                   Leé el texto de este aviso publicitario de motocicletas.
                   Identificá la marca y el nombre EXACTO del modelo y versión impresos.
@@ -864,6 +874,7 @@ public class OllamaService
     private static string OptimizarImagenParaVision(
         string imagenBase64,
         int maxDimension,
+        bool recorteInferior,
         out int anchoOriginal,
         out int altoOriginal,
         out int anchoFinal,
@@ -883,6 +894,14 @@ public class OllamaService
 
         altoOriginal =
             image.Height;
+
+        if (recorteInferior)
+        {
+            // Solo en relectura, para mejorar texto pequeño sin otro modelo.
+            var inicio = (int)(image.Height * 0.60);
+            image.Mutate(x => x.Crop(new Rectangle(
+                0, inicio, image.Width, image.Height - inicio)));
+        }
 
         if (
             image.Width > maxDimension

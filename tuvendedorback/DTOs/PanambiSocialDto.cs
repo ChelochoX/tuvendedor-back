@@ -39,4 +39,8 @@ public sealed class PanambiSocialFotoRequest
     public string NumeroWhatsapp { get; set; } = string.Empty;
     public string MediaBase64 { get; set; } = string.Empty;
     public string MediaMimeType { get; set; } = string.Empty;
+    // Índice elegido por el bridge para rotar 10 plantillas sin repeticiones en el lote.
+    public int? PlantillaIndice { get; set; }
+    // Solo desde el chat propio autenticado: nombre EXACTO existente en el catálogo.
+    public string? ModeloConfirmado { get; set; }
 }

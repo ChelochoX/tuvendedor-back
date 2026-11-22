@@ -27,7 +27,7 @@ public static class PanambiSocialCopyService
 
     // Datos comerciales: SIEMPRE del catálogo, no del texto impreso en el flyer.
     // Esta clase únicamente redacta. No autoriza ni ejecuta publicaciones.
-    public static Borrador? Generar(int idModelo, MotoOfertaDto? oferta, string? numeroWhatsapp, string? urlSitio)
+    public static Borrador? Generar(int idModelo, MotoOfertaDto? oferta, string? numeroWhatsapp, string? urlSitio, int? plantillaIndice = null)
     {
         if (oferta is null) return null;
         var nombre = string.Join(" ", new[] { oferta.Modelo?.Marca, oferta.Modelo?.Nombre }
@@ -44,90 +44,96 @@ public static class PanambiSocialCopyService
         var tieneContado = contado.HasValue && contado.Value > 0;
         if (plan is null && !tieneContado) return null;
 
-        // Variación por modelo y día, sin alterar las condiciones comerciales.
-        var dia = DateTime.UtcNow.Date.Ticks / TimeSpan.TicksPerDay;
-        var semilla = Math.Abs((long)idModelo * 37L + dia);
-        var indice = (int)(semilla % 6);
-        var aventura = nombre.Contains("CANYON", StringComparison.OrdinalIgnoreCase)
-            || nombre.Contains("HUNTER", StringComparison.OrdinalIgnoreCase);
-        var estilo = nombre.Contains("BLACK", StringComparison.OrdinalIgnoreCase)
-            || nombre.Contains("LTD", StringComparison.OrdinalIgnoreCase);
-        string[] titulos = aventura ? new[] {
-            $"🏍️ ¡Tu próxima aventura comienza con la {nombre}!",
-            $"🔥 ¡Descubrí nuevos caminos con la {nombre}!",
-            $"🌍 ¡Dale un nuevo rumbo a tus viajes con la {nombre}!",
-            $"🏍️ ¡La {nombre} te espera para tu próximo recorrido!",
-            $"✨ ¡Animate a descubrir la {nombre}!",
-            $"🚀 ¡Elegí tu próximo camino con la {nombre}!"
-        } : estilo ? new[] {
-            $"🏍️🔥 ¡Hacé que cada camino tenga su propio estilo con la {nombre}!",
-            $"✨ ¡Destacate con tu nueva {nombre}!",
-            $"🔥 ¡Conocé el carácter de la {nombre}!",
-            $"🏍️ ¡Tu próxima moto puede ser la {nombre}!",
-            $"🚀 ¡Dale un giro a tu día con la {nombre}!",
-            $"✨ ¡Subite al estilo de la {nombre}!"
-        } : new[] {
-            $"🏍️ ¡Tu próxima moto te espera: {nombre}!",
-            $"🔥 ¡Este puede ser el momento de tener tu {nombre}!",
-            $"✨ ¡Movete a tu manera con la {nombre}!",
-            $"🏍️ ¡Descubrí la {nombre} y prepará tu próximo recorrido!",
-            $"🚀 ¡Animate a dar el paso con la {nombre}!",
-            $"🔥 ¡La {nombre} puede acompañar tus próximos planes!"
+        // Diez plantillas comerciales originales proporcionadas por el negocio.
+        // El bridge envía un índice diferente por flyer, con inicio aleatorio
+        // por lote. Sin índice, elegimos una variante aleatoria en el servidor.
+        int indice = plantillaIndice is >= 0 and < 10
+            ? plantillaIndice.Value
+            : System.Security.Cryptography.RandomNumberGenerator.GetInt32(10);
+        var titulos = new[] {
+            "🔥🏍️ ¡TU PRÓXIMA {MODELO} TE ESTÁ ESPERANDO! 🔥",
+            "🚦💥 ¡MENOS ESPERA, MÁS LIBERTAD CON {MODELO}! 🏍️🔥",
+            "😎🔥 ¡TU ESTILO MERECE UNA {MODELO}! 🔥🏍️",
+            "💪🏍️ ¡TRABAJÁS DURO, TE MERECÉS TU {MODELO}! 🔥",
+            "🌆🏍️ ¡LA CIUDAD TE ESPERA CON {MODELO}! 💨🔥",
+            "🚨🔥 ¡ESA {MODELO} QUE TANTO QUERÉS PUEDE SER TUYA! 🏍️💥",
+            "💼🏍️ ¡TUS PROYECTOS NECESITAN QUE SIGAS AVANZANDO! 🔥",
+            "🎁🔥 ¡HAY REGALOS QUE SE RECUERDAN PARA SIEMPRE! 🏍️❤️",
+            "🏍️💙 ¡LA EMOCIÓN DE TENER TU PRIMERA MOTO NO SE COMPARA! 🔥",
+            "🔥🏁 ¡NUEVOS CAMINOS, NUEVAS HISTORIAS, NUEVA {MODELO}! 🏍️💨"
         };
-        string[] mensajes = {
-            "¡Esta es una gran oportunidad para dar el paso hacia tu propia moto! Conocé las opciones disponibles.",
-            "Dale un nuevo ritmo a tus días. Descubrí cómo podés financiar tu próxima moto.",
-            "¿Pensando en cambiar de moto? Conocé esta opción y sus condiciones de financiación.",
-            "Tu próximo recorrido puede comenzar hoy. Consultá las opciones de compra disponibles.",
-            "Un nuevo camino empieza con una buena elección. ¡Conocé esta moto!",
-            "Hacé lugar para nuevos recorridos: te contamos cómo podés llevarte esta moto."
+        var mensajes = new[] {
+            "¿Buscás una moto que combine estilo, comodidad y personalidad? 😎💨\n\nConocé la {MODELO} y elegí una opción que vaya con vos. 🌟\n\n✅ Diseños que llaman la atención\n✅ Elegí según tu estilo de vida\n✅ Una alternativa para tu día a día\n\n🚀 ¡Empezá a hacer realidad tu próxima moto!",
+            "¿Cansado de esperar transporte o depender de alguien para movilizarte? 😩\n\n¡Pensá en tu propia {MODELO}! 😍\n\n🏍️ Movete a tu ritmo\n⏰ Organizá tus horarios\n💼 Ganá independencia para trabajar o estudiar\n\n💥 ¡La libertad de moverte como querés puede empezar hoy!",
+            "Hay motos que te llevan a un lugar… ¡y otras que hacen especial cada recorrido! 💨\n\nConocé la {MODELO} y descubrí una opción con personalidad.\n\n✔️ Presencia y estilo\n✔️ Un nuevo aire a tus recorridos\n✔️ Una alternativa para tus próximos caminos\n\n🏁 ¡Dale un nuevo estilo a tus días!",
+            "Cada día te esforzás por alcanzar tus objetivos. ¿Por qué no dar otro paso hacia tu moto propia? 🙌\n\nLa {MODELO} puede formar parte de esa nueva etapa.\n\n🌟 Más independencia\n🏍️ Movilidad para tus actividades\n🔥 Un logro para disfrutar\n\n🎯 ¡Convertí tu esfuerzo en una meta cumplida!",
+            "Del trabajo a casa, de una salida con amigos a tus actividades diarias… ¡cada recorrido merece disfrutarse! 😍\n\nConocé la {MODELO} y consultá si encaja en tu rutina.\n\n✅ Movilidad para el día a día\n✅ Un nuevo estilo para tus recorridos\n✅ La emoción de manejar tu propia moto\n\n🚀 ¡Dale un giro a tu manera de movilizarte!",
+            "¿Cuántas veces dijiste: «Algún día voy a tener mi propia moto»? 🤔\n\n¡Tal vez llegó el momento de comenzar a buscarla en serio!\n\n🏍️ Conocé la {MODELO}\n💬 Consultá sus condiciones\n🤝 Recibí asesoramiento para decidir\n\n❤️ ¡Los grandes sueños comienzan con una decisión!",
+            "Para trabajar, estudiar, emprender o simplemente moverte con mayor independencia… ¡tu propia moto abre nuevas posibilidades! 🚀\n\nDescubrí la {MODELO} y consultá si se adapta a tus necesidades.\n\n✔️ Impulso para tus proyectos\n✔️ Movilidad para tu rutina\n✔️ Un paso hacia mayor independencia\n\n💥 ¡Que nada detenga tus ganas de progresar!",
+            "¿Querés sorprender a alguien especial o darte ese gusto que venís postergando? 😍\n\nLa {MODELO} puede ser parte de un momento inolvidable.\n\n🎉 Celebrá tus logros\n❤️ Pensá en alguien especial\n🏍️ Elegí con personalidad\n✨ Convertí un sueño en realidad\n\n💥 ¡Las mejores emociones empiezan con grandes decisiones!",
+            "¿Te imaginás salir por primera vez con tu propia {MODELO}? 😍\n\nEsa sensación de independencia y de comenzar una nueva etapa es especial.\n\n🌟 Conocé tus opciones\n💬 Pedí asesoramiento antes de decidir\n🚀 Empezá a construir nuevas experiencias\n\n🎯 Tu primera moto merece una buena elección. ¡Estamos para ayudarte!",
+            "Cada camino tiene una historia por descubrir y cada día una nueva oportunidad de avanzar. 🌎✨\n\n¡Que tu próximo destino comience sobre dos ruedas!\n\n🏍️ Descubrí la {MODELO}\n🌟 Pensá en tus próximos recorridos\n💪 Ganá independencia para llegar a tus destinos\n❤️ Disfrutá la satisfacción de tener una moto propia\n\n🔥 ¡Salí a buscar nuevas oportunidades!"
         };
-        string[] llamados = {
-            "📲 ¡Escribinos por WhatsApp y consultá cómo llevarte la tuya!",
-            "📲 ¡Hablá con nosotros y conocé todos los detalles!",
-            "📲 ¡Mandanos un mensaje y recibí asesoramiento!",
-            "📲 ¡Consultanos ahora por WhatsApp!",
-            "📲 ¡Escribinos y conocé las condiciones!",
-            "📲 ¡Pedinos información para dar el siguiente paso!"
+        var llamados = new[] {
+            "📲 ¡Consultanos por tu próxima moto!",
+            "📲 ¡Escribinos y descubrí tus opciones!",
+            "📲 ¡Preguntanos por las condiciones vigentes!",
+            "📲 ¡Consultanos y encontrá tu próxima moto!",
+            "📲 ¡Conocé más sobre este modelo!",
+            "📲 ¡Mandanos un mensaje y hablemos de tu próxima moto!",
+            "📲 ¡Escribinos para conocer todos los detalles!",
+            "📲 ¡Consultanos por este modelo!",
+            "📲 ¡Consultanos sin compromiso!",
+            "📲 ¡Escribinos y elegí tu próxima moto!"
         };
-
+        var hashtags = new[] {
+            "#Kenton #MotosKenton #TuNuevaMoto #Paraguay #VentasYMas",
+            "#KentonParaguay #MotoPropia #LibertadSobreRuedas #VentasYMas",
+            "#Kenton #EstiloSobreRuedas #MotosParaguay #VentasYMas",
+            "#MiPrimeraMoto #KentonParaguay #MetasCumplidas #VentasYMas",
+            "#KentonMotos #VidaEnDosRuedas #MotoNueva #VentasYMas",
+            "#QuieroMiKenton #MotoPropia #KentonParaguay #VentasYMas",
+            "#Kenton #Emprendedores #Movilidad #MotosEnParaguay #VentasYMas",
+            "#KentonParaguay #RegaloEspecial #MotoSonada #VentasYMas",
+            "#PrimeraMoto #MiKenton #MotosParaguay #VentasYMas",
+            "#KentonMotos #NuevosCaminos #MotosParaguay #VentasYMas"
+        };
+        // Las plantillas son Kenton: otros fabricantes no deben recibir
+        // hashtags de Kenton. No añadimos características del vehículo.
+        var esKenton = string.Equals(oferta.Modelo?.Marca?.Trim(), "KENTON", StringComparison.OrdinalIgnoreCase)
+            || nombre.StartsWith("KENTON ", StringComparison.OrdinalIgnoreCase);
+        var titulo = titulos[indice].Replace("{MODELO}", nombre);
+        var mensaje = mensajes[indice].Replace("{MODELO}", nombre);
+        var llamado = llamados[indice];
+        var etiquetas = esKenton ? hashtags[indice].Split(' ').ToList() : new List<string> {
+            Hashtag(oferta.Modelo?.Marca), "#MotoPropia", "#Paraguay", "#VentasYMas"
+        };
+        if (!esKenton)
+        {
+            // Textos emocionales genéricos, sin presentar otra marca como Kenton.
+            titulo = $"🏍️🔥 ¡Conocé la {nombre} y descubrí nuevos caminos!";
+            mensaje = $"¿Buscás tu próxima moto? 😎💨\n\nConocé la {nombre} y pedinos información verificada para elegir con confianza. 🏍️\n\n✅ Una alternativa para tus recorridos\n✅ Una nueva etapa sobre dos ruedas\n\n🚀 ¡Consultanos y da el siguiente paso!";
+        }
         var cuota = plan is null ? string.Empty :
             $"💳 {plan.CantidadCuotas} cuotas de Gs. {plan.ImporteCuota.ToString("N0", CultureInfo.GetCultureInfo("es-PY"))}";
         var entrega = plan?.EntregaInicial > 0 ?
             $"Entrega inicial: Gs. {plan.EntregaInicial.ToString("N0", CultureInfo.GetCultureInfo("es-PY"))}" : string.Empty;
         var contadoTexto = tieneContado ?
             $"💰 Precio contado: Gs. {contado!.Value.ToString("N0", CultureInfo.GetCultureInfo("es-PY"))}" : string.Empty;
-        var etiquetas = new List<string> {
-            Hashtag(oferta.Modelo?.Marca), Hashtag(oferta.Modelo?.Nombre),
-            aventura ? "#AventuraEnMoto" : "#MotoPropia", "#TuVendedor"
-        }.Where(h => h.Length > 1).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        // La ruta /producto/:id del frontend corresponde a PublicacionId,
-        // NO a Modelo.Id. Si no hay publicación asociada, no inventamos enlace.
-        var idPublicacion = oferta.PublicacionId;
-        var urlProducto = idPublicacion is > 0 && Uri.TryCreate(urlSitio, UriKind.Absolute, out var sitio)
-            && (sitio.Scheme == Uri.UriSchemeHttps || sitio.Scheme == Uri.UriSchemeHttp)
-            ? $"{sitio.GetLeftPart(UriPartial.Authority).TrimEnd('/')}/producto/{idPublicacion.Value}"
-            : null;
-
-        // wa.me necesita número internacional sin '+' y un mensaje precompletado.
-        var telefono = new string((numeroWhatsapp ?? string.Empty).Where(char.IsDigit).ToArray());
-        var urlWhatsApp = telefono.Length >= 10 && telefono.Length <= 15
-            ? $"https://wa.me/{telefono}?text={Uri.EscapeDataString($"Hola, quiero consultar por la {nombre}.")}"
-            : null;
-
-        var titulo = titulos[indice];
-        var mensaje = mensajes[(indice + 2) % mensajes.Length];
-        var llamado = llamados[(indice + 3) % llamados.Length];
-        // Llamado y enlaces de consulta siempre separados del contenido técnico.
+        // Solamente las condiciones comerciales verificadas pueden incluirse.
+        // No incluir promociones, disponibilidad, características no confirmadas
+        // ni enlaces a otras redes o sitios, según las plantillas del negocio.
         var lineas = new[] {
             titulo, mensaje, cuota, entrega, contadoTexto,
-            "Financiación sujeta a evaluación y condiciones vigentes.",
+            plan is null ? null : "Financiación sujeta a evaluación y condiciones vigentes.",
             llamado,
-            urlWhatsApp is null ? null : $"📲 Consultá directamente: {urlWhatsApp}",
-            urlProducto is null ? null : $"🔗 Mirá la moto en TuVendedor: {urlProducto}",
+            "📞 0991 645 806",
+            "📞 0982 121 269",
             string.Join(" ", etiquetas)
         }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
 
+        string? urlWhatsApp = null;
+        string? urlProducto = null;
         // En el chat destacamos título y montos; en el post de Meta no enviamos
         // marcadores de formato propios de WhatsApp.
         var lineasWhatsApp = lineas.Select(linea =>

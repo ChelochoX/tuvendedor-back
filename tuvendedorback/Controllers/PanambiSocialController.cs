@@ -135,11 +135,40 @@ public sealed class PanambiSocialController : ControllerBase
             });
         }
 
-        var analisis = await _ollamaService.AnalizarImagenMoto(
-            request.MediaBase64,
-            request.MediaMimeType,
-            "#PANAMBI_SOCIAL_PUBLICIDAD",
-            cancellationToken);
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var confirmacionManual = !string.IsNullOrWhiteSpace(request.ModeloConfirmado);
+        AnalisisImagenMotoDto? analisis;
+        if (confirmacionManual)
+        {
+            // No asignar por semejanza: la selección debe ser única y exacta.
+            var nombreConfirmado = Normalizar(request.ModeloConfirmado);
+            var elegibles = (await _modeloProductoService.ObtenerModelos(null, true))
+                .Where(m => Normalizar(m.Rubro).Contains("MOTO", StringComparison.Ordinal) ||
+                            Normalizar(m.Rubro).Contains("TRICICLO", StringComparison.Ordinal))
+                .Where(m => Normalizar(m.NombreModelo) == nombreConfirmado ||
+                            Normalizar($"{m.Marca} {m.NombreModelo}") == nombreConfirmado)
+                .GroupBy(m => m.Id).Select(g => g.First()).ToList();
+            if (elegibles.Count != 1)
+            {
+                return Ok(new { success = true, data = new {
+                    encontrada = false, posibleModelo = request.ModeloConfirmado,
+                    motivo = elegibles.Count == 0
+                        ? "Modelo no encontrado en catálogo activo"
+                        : "Modelo ambiguo: especificá marca y versión exacta"
+                }});
+            }
+            analisis = new AnalisisImagenMotoDto {
+                EsMoto = true, TipoContenido = "MOTO", Confianza = 1.0,
+                Marca = elegibles[0].Marca, Modelo = elegibles[0].NombreModelo,
+                TextoVisible = "Selección manual: revisar imagen y montos antes de publicar"
+            };
+        }
+        else
+        {
+            analisis = await _ollamaService.AnalizarImagenMoto(
+                request.MediaBase64, request.MediaMimeType,
+                "#PANAMBI_SOCIAL_PUBLICIDAD", cancellationToken);
+        }
 
         if (analisis is null ||
             !analisis.EsMoto ||
@@ -160,24 +189,6 @@ public sealed class PanambiSocialController : ControllerBase
         }
 
         var nombreDetectado = $"{analisis.Marca} {analisis.Modelo}".Trim();
-
-        if (analisis.Confianza < 0.78)
-        {
-            return Ok(new
-            {
-                success = true,
-                data = new
-                {
-                    encontrada = false,
-                    posibleModelo = nombreDetectado,
-                    marcaDetectada = analisis.Marca,
-                    modeloDetectado = analisis.Modelo,
-                    textoVisible = analisis.TextoVisible,
-                    confianza = analisis.Confianza,
-                    motivo = "Reconocimiento con confianza insuficiente"
-                }
-            });
-        }
 
         var modelos = await _modeloProductoService.ObtenerModelos(
             null,
@@ -228,6 +239,60 @@ public sealed class PanambiSocialController : ControllerBase
             coincidenciaSinSufijoHd = coincidencias.Count == 1;
         }
 
+        // Relectura de la parte inferior solo si es necesaria; una única inferencia
+        // adicional, con límite de tiempo para no saturar el VPS pequeño.
+        if (!confirmacionManual && (coincidencias.Count == 0 || analisis.Confianza < 0.78) &&
+            reloj.Elapsed < TimeSpan.FromSeconds(145))
+        {
+            try
+            {
+                using var limite = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limite.CancelAfter(TimeSpan.FromSeconds(75));
+                var lectura = await _ollamaService.AnalizarImagenMoto(
+                    request.MediaBase64, request.MediaMimeType,
+                    "#PANAMBI_SOCIAL_RELECTURA", limite.Token);
+                if (lectura is { EsMoto: true, Confianza: >= 0.78 } &&
+                    string.Equals(lectura.TipoContenido, "MOTO", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(lectura.Modelo))
+                {
+                    var texto = $"{lectura.Marca} {lectura.Modelo}".Trim();
+                    var modelo = Normalizar(lectura.Modelo);
+                    var opciones = modelosActivos.Where(m => CoincideModelo(
+                        m.Marca, m.NombreModelo, lectura.Marca, Normalizar(texto), modelo))
+                        .GroupBy(m => m.Id).Select(g => g.First()).ToList();
+                    var sinHd = false;
+                    if (opciones.Count == 0)
+                    {
+                        opciones = modelosActivos.Where(m => CoincideModeloSinSufijoHd(
+                            m.Marca, m.NombreModelo, lectura.Marca, modelo))
+                            .GroupBy(m => m.Id).Select(g => g.First()).ToList();
+                        sinHd = opciones.Count == 1;
+                    }
+                    if (opciones.Count == 1)
+                    {
+                        coincidencias = opciones;
+                        coincidenciaSinSufijoHd = sinHd;
+                        analisis = lectura;
+                        nombreDetectado = texto;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Relectura opcional: no bloquear los demás flyers.
+            }
+        }
+
+        // La confianza que informa Ollama no se considera prueba de identidad.
+        // Solo habilitar borrador si hay un único modelo activo y confianza suficiente.
+        if (!confirmacionManual && analisis.Confianza < 0.78)
+        {
+            return Ok(new { success = true, data = new {
+                encontrada = false, posibleModelo = nombreDetectado,
+                motivo = "Reconocimiento insuficiente; corregir mediante #MODELO"
+            }});
+        }
+
         if (coincidencias.Count != 1)
         {
             return Ok(new
@@ -274,7 +339,7 @@ public sealed class PanambiSocialController : ControllerBase
         var telefonoPublico = _configuration["PanambiSocial:WhatsAppPublico"] ?? "595982121269";
         var webPublica = _configuration["PanambiSocial:UrlPublica"] ?? "https://www.tuvendedor.com.py";
         var borradorComercial = PanambiSocialCopyService.Generar(
-            modeloEncontrado.Id, oferta, telefonoPublico, webPublica);
+            modeloEncontrado.Id, oferta, telefonoPublico, webPublica, request.PlantillaIndice);
 
         return Ok(new
         {
@@ -286,9 +351,8 @@ public sealed class PanambiSocialController : ControllerBase
                 marca = modeloEncontrado.Marca,
                 modelo = modeloEncontrado.NombreModelo,
                 confianza = analisis.Confianza,
-                tipoCoincidencia = coincidenciaSinSufijoHd
-                    ? "NOMBRE_SIN_SUFIJO_HD"
-                    : "EXACTA",
+                tipoCoincidencia = confirmacionManual ? "CONFIRMACION_MANUAL" :
+                    coincidenciaSinSufijoHd ? "NOMBRE_SIN_SUFIJO_HD" : "EXACTA",
                 reconocimiento = new
                 {
                     marcaDetectada = analisis.Marca,
