@@ -783,6 +783,98 @@ public class MotoConversacionService
                 request.Mensaje,
                 modelos);
 
+        // Resolver el rubro antes de permitir búsquedas de publicaciones no-moto.
+        var textoConsulta = NormalizarTexto(request.Mensaje);
+        var marcaMotoMencionada = ResolverMarcaDesdeTexto(request.Mensaje, modelos);
+        var mencionaOtroRubro = InferirRubroBusquedaMarketplace(request.Mensaje) is not null
+            || EsConsultaComercialEvidenteOtroProducto(request.Mensaje);
+        var mencionaMoto = MencionaRubroMoto(textoConsulta);
+        var consultaMarcas = EsListadoMarcas(textoConsulta) && !EsConsultaPromociones(request.Mensaje)
+            && !EsConsultaPrecioOCuotas(request.Mensaje);
+        var consultaModelos = EsListadoModelos(textoConsulta) && !EsConsultaPromociones(request.Mensaje)
+            && !EsConsultaPrecioOCuotas(request.Mensaje);
+        string? marcaContextual = null;
+        var rubroMoto = mencionaMoto || (!mencionaOtroRubro && marcaMotoMencionada is not null);
+
+        if (mencionaMoto && mencionaOtroRubro)
+            return await ResponderConsultaCatalogoSegura(idConversacion,
+                "¿Querés consultar por motos o por el otro tipo de producto que mencionaste?");
+
+        // Las preguntas elípticas heredan el último rubro explícito del CLIENTE,
+        // nunca una publicación sugerida erróneamente por el asistente.
+        if (!rubroMoto && !mencionaOtroRubro && (consultaMarcas || consultaModelos))
+        {
+            var historialRubro = await _repository.ObtenerUltimosMensajes(idConversacion, 12);
+            var limiteContexto = DateTime.Now.AddMinutes(-_contextoMinutos);
+            var cambioAOtroRubro = false;
+            foreach (var anterior in historialRubro.Reverse()
+                .Where(x => string.Equals(x.Emisor, "CLIENTE", StringComparison.OrdinalIgnoreCase))
+                .Skip(1))
+            {
+                if (anterior.Fecha < limiteContexto) break;
+                var textoAnterior = NormalizarTexto(anterior.Mensaje);
+                if (InferirRubroBusquedaMarketplace(anterior.Mensaje) is not null
+                    || EsConsultaComercialEvidenteOtroProducto(anterior.Mensaje))
+                {
+                    cambioAOtroRubro = true;
+                    break;
+                }
+                if (MencionaRubroMoto(textoAnterior)
+                    || ResolverMarcaDesdeTexto(anterior.Mensaje, modelos) is not null)
+                {
+                    rubroMoto = true;
+                    marcaContextual = ResolverMarcaDesdeTexto(anterior.Mensaje, modelos);
+                    break;
+                }
+            }
+            if (!rubroMoto && !cambioAOtroRubro && contextoVigente
+                && contextoActual?.IdModeloProductoActual is int modeloContextual)
+            {
+                rubroMoto = true;
+                marcaContextual = modelos.FirstOrDefault(x => x.IdModeloProducto == modeloContextual)?.Marca;
+            }
+        }
+
+        // Las marcas y los modelos son consultas de catálogo, no búsquedas
+        // textuales de anuncios. No dejar que coincidencias aproximadas de un
+        // modelo o una publicación de otro rubro intercepten estas preguntas.
+        if (consultaMarcas && marcaMotoMencionada is null && !mencionaOtroRubro)
+        {
+            if (!rubroMoto)
+                return await ResponderConsultaCatalogoSegura(idConversacion,
+                    "¿De qué tipo de producto querés conocer las marcas?");
+
+            await _repository.LimpiarProductoContexto(idConversacion);
+            return await ResponderConsultaCatalogoSegura(idConversacion,
+                ConstruirRespuestaMarcasDisponibles(modelos,
+                    await _editorPrompts.ObtenerObligatorio("MOTO_CONSULTA_MARCA_INTRO")));
+        }
+
+        // El catálogo de candidatos no contiene una clasificación verificable
+        // por tipo de moto. No interpretar TRAIL/ENDURO como marca inventada,
+        // ni ofrecer modelos como pertenecientes a ese tipo sin evidencia.
+        if (rubroMoto && !mencionaOtroRubro && EsConsultaTipoMoto(textoConsulta)
+            && !modelos.Any(x => EsNombreOCodigoMotoExplicito(textoConsulta, x)))
+        {
+            await _repository.LimpiarProductoContexto(idConversacion);
+            return await ResponderConsultaCatalogoSegura(idConversacion,
+                "Puedo ayudarte a buscar una moto de ese tipo, pero el catálogo no me permite confirmar esa clasificación. ¿Querés que te muestre los modelos disponibles o preferís consultar con un asesor?");
+        }
+
+        if (consultaModelos && marcaMotoMencionada is null && !mencionaOtroRubro
+            && !modelos.Any(x => EsNombreOCodigoMotoExplicito(textoConsulta, x)))
+        {
+            if (!rubroMoto)
+                return await ResponderConsultaCatalogoSegura(idConversacion,
+                    "¿De qué tipo de producto querés conocer los modelos?");
+
+            await _repository.LimpiarProductoContexto(idConversacion);
+            return await ResponderConsultaCatalogoSegura(idConversacion,
+                marcaContextual is not null
+                    ? ConstruirRespuestaModelosMarca(modelos, marcaContextual)
+                    : ConstruirRespuestaOtrosModelos(modelos, null));
+        }
+
         // =====================================================
         // 7A. MARKETPLACE GENERAL (NO MOTO)
         //
@@ -792,7 +884,7 @@ public class MotoConversacionService
         // Esto evita que "me interesan lotes" termine en KENTON.
         // =====================================================
 
-        if (coincidencias.Count == 0)
+        if (!rubroMoto && (coincidencias.Count == 0 || mencionaOtroRubro))
         {
             var respuestaMarketplace =
                 await ProcesarMarketplaceSiCorresponde(
@@ -807,6 +899,9 @@ public class MotoConversacionService
                 return respuestaMarketplace;
             }
         }
+
+        if (!rubroMoto && mencionaOtroRubro)
+            return await ProcesarConversacionAbierta(idConversacion, request.Mensaje, modelos, cancellationToken);
 
         var consultaPromociones =
             EsConsultaPromociones(
@@ -1826,12 +1921,20 @@ public class MotoConversacionService
             return null;
         }
 
-        // "el primero", "el segundo", etc. se resuelve contra la última
-        // lista real que Panambí envió en esta conversación.
-        var idSeleccionHistorial =
-            await ResolverSeleccionMarketplaceDesdeHistorial(
-                idConversacion,
-                mensaje);
+        var textoConsulta = NormalizarTexto(mensaje);
+        if (MencionaRubroMoto(textoConsulta) || EsListadoMarcas(textoConsulta)
+            || EsListadoModelos(textoConsulta))
+            return null;
+
+        // Un ordinal solo puede elegir del último listado vigente de Marketplace.
+        // No rescatar un listado inmobiliario de un tema anterior.
+        var contextoMarketplaceVigente = contextoActual is not null
+            && string.Equals(contextoActual.Intencion, "CONSULTA_MARKETPLACE", StringComparison.OrdinalIgnoreCase)
+            && contextoActual.FechaActualizacion <= DateTime.Now
+            && contextoActual.FechaActualizacion >= DateTime.Now.AddMinutes(-_contextoMinutos);
+        var idSeleccionHistorial = contextoMarketplaceVigente && !SolicitaNuevaBusquedaMarketplace(mensaje)
+            ? await ResolverSeleccionMarketplaceDesdeHistorial(idConversacion, mensaje)
+            : null;
 
         if (idSeleccionHistorial.HasValue)
         {
@@ -1855,7 +1958,13 @@ public class MotoConversacionService
             &&
             !contextoActual.IdModeloProductoActual.HasValue
             &&
+            contextoVigente
+            &&
             !solicitaBusquedaNueva
+            &&
+            EsSeguimientoMarketplace(mensaje)
+            &&
+            !PareceConsultaProductoNuevoNoResuelto(mensaje)
         )
         {
             var esMotoContexto =
@@ -2139,16 +2248,11 @@ public class MotoConversacionService
                         string.Equals(
                             x.Emisor,
                             "IA",
-                            StringComparison.OrdinalIgnoreCase)
-                        &&
-                        x.Mensaje.Contains(
-                            "/share/producto/",
                             StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(
-                    x => x.Fecha)
-                .FirstOrDefault();
+                .LastOrDefault();
 
-        if (ultimoListado is null)
+        if (ultimoListado is null || !ultimoListado.Mensaje.Contains(
+                "/share/producto/", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -2248,6 +2352,44 @@ public class MotoConversacionService
     // Solo liberar el producto fijado cuando se pide explícitamente otro.
     // Preguntas sobre precio, ubicación, superficie, título, pagos y
     // disponibilidad continúan sobre la publicación seleccionada.
+    private static bool MencionaRubroMoto(string textoNormalizado) =>
+        Regex.IsMatch(textoNormalizado, @"\b(MOTOS?|MOTOCICLETAS?|SCOOTERS?|TRAIL|ENDURO|MOTOCROSS|CUB)\b");
+
+    private static bool EsListadoMarcas(string textoNormalizado) =>
+        Regex.IsMatch(textoNormalizado, @"^(Y )?(LAS )?MARCAS$")
+        || (Regex.IsMatch(textoNormalizado, @"\bMARCAS\b")
+        && Regex.IsMatch(textoNormalizado, @"\b(QUE|CUALES|CUANTAS|LISTA|LISTADO|MOSTRAME|PASAME|TENES|TIENES|TIENEN|HAY|MANEJAN|TRABAJAN|DISPONIBLES|OFRECEN|VENDEN)\b"));
+
+    private static bool EsListadoModelos(string textoNormalizado) =>
+        Regex.IsMatch(textoNormalizado, @"^(Y )?(LOS )?MODELOS$")
+        || (Regex.IsMatch(textoNormalizado, @"\bMODELOS\b")
+        && Regex.IsMatch(textoNormalizado, @"\b(QUE|CUALES|CUANTOS|LISTA|LISTADO|MOSTRAME|PASAME|TENES|TIENES|TIENEN|HAY|DISPONIBLES|OFRECEN|VENDEN)\b"));
+
+    private static bool EsConsultaTipoMoto(string textoNormalizado) =>
+        Regex.IsMatch(textoNormalizado, @"\b(TRAIL|ENDURO|SCOOTERS?|MOTOCROSS|CUB)\b")
+        || (MencionaRubroMoto(textoNormalizado)
+            && Regex.IsMatch(textoNormalizado, @"\b(DEPORTIVAS?|URBANAS?|AUTOMATICAS?|UTILITARIAS?)\b"));
+
+    private static bool EsNombreOCodigoMotoExplicito(string textoNormalizado, MotoModeloCandidatoDto modelo)
+    {
+        var nombre = NormalizarTexto(modelo.Modelo);
+        var codigo = NormalizarTexto(modelo.CodigoReferencia);
+        return (nombre.Length > 0 && ContieneFrase(textoNormalizado, nombre))
+            || (codigo.Length > 0 && ContieneFrase(textoNormalizado, codigo));
+    }
+
+    private async Task<MotoConversacionResponseDto> ResponderConsultaCatalogoSegura(
+        int idConversacion, string respuesta)
+    {
+        await _repository.RegistrarMensaje(idConversacion, "IA", respuesta);
+        return new MotoConversacionResponseDto
+        {
+            IdConversacion = idConversacion,
+            Respuesta = respuesta,
+            RequierePublicacion = false
+        };
+    }
+
     private static string? InferirRubroBusquedaMarketplace(string mensaje)
     {
         var t = NormalizarTexto(mensaje);
@@ -2348,7 +2490,10 @@ public class MotoConversacionService
             || texto.Contains("CONTACTO")
             || texto.Contains("PUBLICACION")
             || texto.Contains("QUIERO SABER")
-            || texto.Contains("QUIERO VER");
+            || texto.Contains("QUIERO VER")
+            || EsConsultaDocumentacionInmueble(texto)
+            || EsSolicitudVisitaInmueble(texto)
+            || Regex.IsMatch(texto, @"\b(METROS|MEDIDAS|DIMENSIONES|SUPERFICIE|FRENTE|FONDO|FOTOS?|IMAGENES|VIDEOS?|CUOTAS?|FINANCIACION|CREDITO|CONTADO|DISPONIBLE)\b");
     }
 
 
@@ -2418,7 +2563,12 @@ public class MotoConversacionService
                     "PRECIO", "PRECIOS", "CUANTO", "CUESTA", "CUESTAN", "SALE",
                     "COMPRAR", "COMPRA", "VENDER", "VENTA", "DISPONIBLE", "DISPONIBLES",
                     "PRODUCTO", "PRODUCTOS", "PUBLICACION", "PUBLICACIONES",
-                    "OFERTA", "OFERTAS", "INFO", "INFORMACION"
+                    "OFERTA", "OFERTAS", "INFO", "INFORMACION",
+                    "SON", "ES", "ESTA", "ESTAN", "PUEDO", "PUEDES", "PUEDAS",
+                    "PODES", "PODRIAS", "PUEDEN", "OFRECER", "OFRECEN", "DAR",
+                    "MARCA", "MARCAS", "MODELO", "MODELOS", "TIPO", "TIPOS",
+                    "OPCION", "OPCIONES", "ALTERNATIVA", "ALTERNATIVAS", "CATALOGO",
+                    "OTRO", "OTRA", "OTROS", "OTRAS", "MAS", "GRACIAS"
                 },
                 StringComparer.OrdinalIgnoreCase);
 
