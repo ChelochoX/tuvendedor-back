@@ -977,19 +977,15 @@ public class ServicioPremiumRepository :
                             const string temporadaSql = @"
                             SELECT TOP 1
                                 Id,
-                                FechaInicio,
-                                FechaFin,
+                                DATEADD(YEAR, YEAR(GETDATE()) - YEAR(FechaInicio) + (CASE WHEN (MONTH(FechaInicio) * 100 + DAY(FechaInicio)) <= (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN CASE WHEN (MONTH(GETDATE()) * 100 + DAY(GETDATE())) > (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN 1 ELSE 0 END ELSE CASE WHEN (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN -1 ELSE 0 END END), FechaInicio) AS FechaInicio,
+                                DATEADD(YEAR, YEAR(GETDATE()) - YEAR(FechaFin) + (CASE WHEN (MONTH(FechaInicio) * 100 + DAY(FechaInicio)) <= (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN CASE WHEN (MONTH(GETDATE()) * 100 + DAY(GETDATE())) > (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN 1 ELSE 0 END ELSE CASE WHEN (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN -1 ELSE 0 END END) + CASE WHEN (MONTH(FechaInicio) * 100 + DAY(FechaInicio)) > (MONTH(FechaFin) * 100 + DAY(FechaFin)) THEN 1 ELSE 0 END, FechaFin) AS FechaFin,
                                 BadgeTexto,
                                 BadgeColor
                             FROM dbo.Temporadas
                             WHERE Id =
                                 @IdTemporada
                               AND Estado =
-                                'Activo'
-                              AND GETDATE()
-                                  BETWEEN
-                                      FechaInicio
-                                      AND FechaFin;";
+                                'Activo';";
 
                             var temporada =
                                 await conn
@@ -1007,7 +1003,7 @@ public class ServicioPremiumRepository :
                             if (temporada == null)
                             {
                                 throw new RepositoryException(
-                                    "La temporada seleccionada no existe o no se encuentra vigente.");
+                                    "La temporada seleccionada no existe o no está habilitada.");
                             }
 
                             fechaInicio =
@@ -1868,6 +1864,7 @@ public class ServicioPremiumRepository :
                         'Inactivo'
                     WHERE Estado =
                         'Activo'
+                      AND IdTemporada IS NULL
                       AND FechaFin <
                         GETDATE();",
                 transaction:

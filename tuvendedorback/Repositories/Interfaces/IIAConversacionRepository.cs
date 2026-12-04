@@ -33,7 +33,8 @@ public interface IIAConversacionRepository
 
     Task ActualizarContextoMarketplace(
         int idConversacion,
-        int? idPublicacion);
+        int? idPublicacion,
+        string pasoActual = "MARKETPLACE_PRODUCTO");
 
 
     Task RegistrarMensaje(

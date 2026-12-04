@@ -230,7 +230,11 @@ public class PerfilVendedorRepository : IPerfilVendedorRepository
             (
                 SELECT TOP 1
                     t.Id,
-                    t.FechaFin,
+                    CASE WHEN t.IdTemporada IS NULL THEN t.FechaFin ELSE (
+                    SELECT DATEADD(YEAR, YEAR(GETDATE()) - YEAR(temporada.FechaFin) +
+                        CASE WHEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) THEN 1 ELSE 0 END, temporada.FechaFin)
+                    FROM dbo.Temporadas temporada WHERE temporada.Id = t.IdTemporada
+                ) END AS FechaFin,
                     t.BadgeTexto,
                     t.BadgeColor
 
@@ -242,13 +246,15 @@ public class PerfilVendedorRepository : IPerfilVendedorRepository
                   AND t.Estado =
                     'Activo'
 
-                  AND GETDATE()
-                      BETWEEN
-                          t.FechaInicio
-                          AND t.FechaFin
+                  AND ((t.IdTemporada IS NULL AND GETDATE() BETWEEN t.FechaInicio AND t.FechaFin)
+                  OR (t.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = t.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  )))
 
                 ORDER BY
-                    t.FechaFin DESC,
+                    FechaFin DESC,
                     t.Id DESC
             ) pt
 
@@ -442,7 +448,11 @@ public class PerfilVendedorRepository : IPerfilVendedorRepository
             (
                 SELECT TOP 1
                     t.Id,
-                    t.FechaFin,
+                    CASE WHEN t.IdTemporada IS NULL THEN t.FechaFin ELSE (
+                    SELECT DATEADD(YEAR, YEAR(GETDATE()) - YEAR(temporada.FechaFin) +
+                        CASE WHEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) THEN 1 ELSE 0 END, temporada.FechaFin)
+                    FROM dbo.Temporadas temporada WHERE temporada.Id = t.IdTemporada
+                ) END AS FechaFin,
                     t.BadgeTexto,
                     t.BadgeColor
 
@@ -454,13 +464,15 @@ public class PerfilVendedorRepository : IPerfilVendedorRepository
                   AND t.Estado =
                     'Activo'
 
-                  AND GETDATE()
-                      BETWEEN
-                          t.FechaInicio
-                          AND t.FechaFin
+                  AND ((t.IdTemporada IS NULL AND GETDATE() BETWEEN t.FechaInicio AND t.FechaFin)
+                  OR (t.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = t.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  )))
 
                 ORDER BY
-                    t.FechaFin DESC,
+                    FechaFin DESC,
                     t.Id DESC
             ) pt
 

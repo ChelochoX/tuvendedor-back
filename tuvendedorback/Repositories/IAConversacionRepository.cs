@@ -379,7 +379,8 @@ END
 
     public async Task ActualizarContextoMarketplace(
         int idConversacion,
-        int? idPublicacion)
+        int? idPublicacion,
+        string pasoActual = "MARKETPLACE_PRODUCTO")
     {
         using var conn =
             _conexion.CreateSqlConnection();
@@ -410,7 +411,7 @@ BEGIN
     VALUES
     (
         @IdConversacion,
-        'MARKETPLACE_PRODUCTO',
+        @PasoActual,
         'CONSULTA_MARKETPLACE',
         @IdPublicacion,
         NULL,
@@ -422,7 +423,7 @@ ELSE
 BEGIN
     UPDATE dbo.ContextoConversacion
     SET
-        PasoActual = 'MARKETPLACE_PRODUCTO',
+        PasoActual = @PasoActual,
         Intencion = 'CONSULTA_MARKETPLACE',
         IdPublicacion = @IdPublicacion,
         IdModeloProductoActual = NULL,
@@ -437,7 +438,8 @@ END
                 new
                 {
                     IdConversacion = idConversacion,
-                    IdPublicacion = idPublicacion
+                    IdPublicacion = idPublicacion,
+                    PasoActual = pasoActual
                 });
         }
         catch (Exception ex)

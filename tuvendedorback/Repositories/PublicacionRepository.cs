@@ -296,10 +296,22 @@ public class PublicacionRepository : IPublicacionRepository
                 ON d.IdPublicacion = p.Id
                 AND d.Estado = 'Activo'
                 AND GETDATE() BETWEEN d.FechaInicio AND d.FechaFin
-            LEFT JOIN PublicacionesTemporada t
-                ON t.IdPublicacion = p.Id
-                AND t.Estado = 'Activo'
-                AND GETDATE() BETWEEN t.FechaInicio AND t.FechaFin
+            OUTER APPLY (
+                SELECT TOP (1) ptemp.Id, CASE WHEN ptemp.IdTemporada IS NULL THEN ptemp.FechaFin ELSE (
+                    SELECT DATEADD(YEAR, YEAR(GETDATE()) - YEAR(temporada.FechaFin) +
+                        CASE WHEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) THEN 1 ELSE 0 END, temporada.FechaFin)
+                    FROM dbo.Temporadas temporada WHERE temporada.Id = ptemp.IdTemporada
+                ) END AS FechaFin, ptemp.BadgeTexto, ptemp.BadgeColor
+                FROM dbo.PublicacionesTemporada ptemp
+                WHERE ptemp.IdPublicacion = p.Id AND ptemp.Estado = 'Activo'
+                  AND ((ptemp.IdTemporada IS NULL AND GETDATE() BETWEEN ptemp.FechaInicio AND ptemp.FechaFin)
+                  OR (ptemp.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = ptemp.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  )))
+                ORDER BY FechaFin DESC, ptemp.Id DESC
+            ) t
 
             OUTER APPLY
             (
@@ -999,15 +1011,24 @@ ORDER BY Categoria;";
         (
             SELECT TOP 1
                 ptemp.Id,
-                ptemp.FechaFin,
+                CASE WHEN ptemp.IdTemporada IS NULL THEN ptemp.FechaFin ELSE (
+                    SELECT DATEADD(YEAR, YEAR(GETDATE()) - YEAR(temporada.FechaFin) +
+                        CASE WHEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) THEN 1 ELSE 0 END, temporada.FechaFin)
+                    FROM dbo.Temporadas temporada WHERE temporada.Id = ptemp.IdTemporada
+                ) END AS FechaFin,
                 ptemp.BadgeTexto,
                 ptemp.BadgeColor
             FROM dbo.PublicacionesTemporada ptemp
             WHERE ptemp.IdPublicacion = p.Id
               AND ptemp.Estado = 'Activo'
-              AND GETDATE() BETWEEN ptemp.FechaInicio AND ptemp.FechaFin
+              AND ((ptemp.IdTemporada IS NULL AND GETDATE() BETWEEN ptemp.FechaInicio AND ptemp.FechaFin)
+                  OR (ptemp.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = ptemp.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  )))
             ORDER BY
-                ptemp.FechaFin DESC,
+                FechaFin DESC,
                 ptemp.Id DESC
         ) pt
 
@@ -1248,12 +1269,17 @@ ORDER BY Categoria;";
             // 2) ¿Ya existe una temporada activa para esta publicación?
             var existeActiva = await conn.ExecuteScalarAsync<int>(@"
             SELECT CASE WHEN EXISTS(
-                SELECT 1 FROM PublicacionesTemporada
-                WHERE IdPublicacion = @IdPublicacion 
-                AND Estado = 'Activo'
-                AND GETDATE() BETWEEN FechaInicio AND FechaFin
+                SELECT 1 FROM PublicacionesTemporada pt
+                WHERE pt.IdPublicacion = @IdPublicacion
+                AND pt.Estado = 'Activo'
+                AND (pt.IdTemporada = @IdTemporada OR ((pt.IdTemporada IS NULL AND GETDATE() BETWEEN pt.FechaInicio AND pt.FechaFin)
+                  OR (pt.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = pt.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  ))))
             ) THEN 1 ELSE 0 END",
-                new { request.IdPublicacion }, tran) == 1;
+                new { request.IdPublicacion, request.IdTemporada }, tran) == 1;
 
             if (existeActiva)
                 throw new RepositoryException("La publicación ya tiene una temporada activa. Esperá a que termine para activar otra.");
@@ -1395,10 +1421,15 @@ ORDER BY Categoria;";
         {
             var sql = @"
             SELECT COUNT(*)
-            FROM PublicacionesTemporada
-            WHERE IdPublicacion = @IdPublicacion
-              AND Estado = 'Activo'
-              AND GETDATE() BETWEEN FechaInicio AND FechaFin";
+            FROM PublicacionesTemporada pt
+            WHERE pt.IdPublicacion = @IdPublicacion
+              AND pt.Estado = 'Activo'
+              AND ((pt.IdTemporada IS NULL AND GETDATE() BETWEEN pt.FechaInicio AND pt.FechaFin)
+                  OR (pt.IdTemporada IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM dbo.Temporadas temporada
+                      WHERE temporada.Id = pt.IdTemporada AND temporada.Estado = 'Activo'
+                        AND (((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND (MONTH(GETDATE()) * 100 + DAY(GETDATE())) BETWEEN (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) AND (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin))) OR ((MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) > (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)) AND ((MONTH(GETDATE()) * 100 + DAY(GETDATE())) >= (MONTH(temporada.FechaInicio) * 100 + DAY(temporada.FechaInicio)) OR (MONTH(GETDATE()) * 100 + DAY(GETDATE())) <= (MONTH(temporada.FechaFin) * 100 + DAY(temporada.FechaFin)))))
+                  )))";
 
             var cantidad = await conn.ExecuteScalarAsync<int>(sql, new { IdPublicacion = idPublicacion });
 

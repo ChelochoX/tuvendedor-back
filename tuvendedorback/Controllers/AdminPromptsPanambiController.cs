@@ -36,6 +36,13 @@ public sealed class AdminPromptsPanambiController : ControllerBase
     private static bool CodigoValido(string codigo) =>
         !string.IsNullOrWhiteSpace(codigo) && Regex.IsMatch(codigo, @"^[A-Z0-9_]{3,80}$");
 
+    private static bool MenuMarketplaceValido(string codigo, string contenido)
+    {
+        if (codigo is not ("MARKETPLACE_INMUEBLE_MENU" or "MARKETPLACE_PRODUCTO_MENU")) return true;
+        var campos = new[] { "DETALLES", "FOTOS", "UBICACION", "PRECIO", codigo == "MARKETPLACE_INMUEBLE_MENU" ? "VISITA" : "ASESOR" };
+        return campos.All(campo => Regex.Matches(contenido, Regex.Escape("{" + campo + "}")).Count == 1);
+    }
+
     public sealed class PublicarRequest
     {
         public string Contenido { get; set; } = "";
@@ -101,6 +108,8 @@ public sealed class AdminPromptsPanambiController : ControllerBase
             (!request.Contenido.Contains("{MARCAS_PERMITIDAS}") ||
              !request.Contenido.Contains("{MARCADOR_MOTO_NO_RECONOCIDA}")))
             return BadRequest(new { message = "Debés conservar {MARCAS_PERMITIDAS} y {MARCADOR_MOTO_NO_RECONOCIDA}." });
+        if (!MenuMarketplaceValido(codigo, request.Contenido))
+            return BadRequest(new { message = "Conservá cada variable del menú exactamente una vez: DETALLES, FOTOS, UBICACION, PRECIO y VISITA o ASESOR." });
         if (codigo == "MARKETPLACE_SALUDO" && !request.Contenido.Contains("{opciones}"))
             return BadRequest(new { message = "Debés conservar la variable {opciones}." });
         if ((codigo == "ENLACE_SIN_ACCESO" || codigo == "ENLACE_ACLARACION") &&
@@ -125,6 +134,8 @@ public sealed class AdminPromptsPanambiController : ControllerBase
         if (!CodigoValido(codigo) || request.Version < 1) return BadRequest(new { message = "Versión inválida" });
         var previa = await _prompts.ObtenerVersion(codigo, request.Version);
         if (previa is null) return NotFound(new { message = "Versión no encontrada" });
+        if (!MenuMarketplaceValido(codigo, previa.Contenido))
+            return BadRequest(new { message = "La versión no conserva las variables obligatorias del menú." });
         try
         {
             var publicada = await _prompts.Publicar(codigo, previa.Contenido, _user.IdUsuario!.Value, request.VersionEsperada);

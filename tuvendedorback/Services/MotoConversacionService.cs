@@ -884,7 +884,13 @@ public class MotoConversacionService
         // Esto evita que "me interesan lotes" termine en KENTON.
         // =====================================================
 
-        if (!rubroMoto && (coincidencias.Count == 0 || mencionaOtroRubro))
+        var seguimientoNoMoto = contextoActual?.Intencion == "CONSULTA_MARKETPLACE" &&
+            !contextoActual.IdModeloProductoActual.HasValue &&
+            contextoActual.FechaActualizacion <= DateTime.Now &&
+            contextoActual.FechaActualizacion >= DateTime.Now.AddMinutes(-_contextoMinutos) &&
+            (ObtenerIndiceSeleccionMarketplace(request.Mensaje) is not null || EsSeguimientoMarketplace(request.Mensaje)) &&
+            !modelos.Any(x => EsNombreOCodigoMotoExplicito(textoConsulta, x));
+        if (!rubroMoto && (coincidencias.Count == 0 || mencionaOtroRubro || seguimientoNoMoto))
         {
             var respuestaMarketplace =
                 await ProcesarMarketplaceSiCorresponde(
@@ -1932,16 +1938,51 @@ public class MotoConversacionService
             && string.Equals(contextoActual.Intencion, "CONSULTA_MARKETPLACE", StringComparison.OrdinalIgnoreCase)
             && contextoActual.FechaActualizacion <= DateTime.Now
             && contextoActual.FechaActualizacion >= DateTime.Now.AddMinutes(-_contextoMinutos);
-        var idSeleccionHistorial = contextoMarketplaceVigente && !SolicitaNuevaBusquedaMarketplace(mensaje)
-            ? await ResolverSeleccionMarketplaceDesdeHistorial(idConversacion, mensaje)
-            : null;
+        var indice = contextoMarketplaceVigente && !SolicitaNuevaBusquedaMarketplace(mensaje)
+            ? ObtenerIndiceSeleccionMarketplace(mensaje) : null;
+        var idSeleccionHistorial = indice.HasValue && contextoActual?.PasoActual != "MARKETPLACE_MENU"
+            ? await ResolverSeleccionMarketplaceDesdeHistorial(idConversacion, mensaje) : null;
 
-        if (idSeleccionHistorial.HasValue)
+        if (idSeleccionHistorial.HasValue && await _repository.EsPublicacionMoto(idSeleccionHistorial.Value) == false)
         {
             return await ProcesarPublicacionMarketplace(
                 idConversacion,
                 idSeleccionHistorial.Value,
                 mensaje);
+        }
+
+        // Opciones del menú de una ficha ya seleccionada, nunca del flujo de motos.
+        if (indice.HasValue && contextoActual?.PasoActual == "MARKETPLACE_MENU" &&
+            contextoActual.IdPublicacion is int idMenu && await _repository.EsPublicacionMoto(idMenu) == false)
+        {
+            var ficha = await _publicacionRepository.ObtenerPublicacionMarketplaceParaIA(idMenu);
+            if (ficha is not null)
+            {
+                var accion = indice.Value switch
+                {
+                    1 => "DETALLES", 2 => "FOTOS", 3 => "UBICACION", 4 => "PRECIO",
+                    5 => EsInmuebleMarketplace(ficha) ? "COORDINAR VISITA" : "CONTACTO ASESOR",
+                    _ => null
+                };
+                if (accion is not null)
+                    return await ProcesarPublicacionMarketplace(idConversacion, idMenu, mensaje, accion);
+            }
+        }
+        if (indice.HasValue)
+        {
+            var respuesta = Texto("MARKETPLACE_OPCION_INVALIDA");
+            var mensajes = await _repository.ObtenerUltimosMensajes(idConversacion, 12);
+            var anterior = mensajes.LastOrDefault(x => string.Equals(x.Emisor, "IA", StringComparison.OrdinalIgnoreCase));
+            if (contextoActual?.PasoActual == "MARKETPLACE_MENU" && contextoActual.IdPublicacion is int idInvalido &&
+                await _repository.EsPublicacionMoto(idInvalido) == false)
+            {
+                var ficha = await _publicacionRepository.ObtenerPublicacionMarketplaceParaIA(idInvalido);
+                if (ficha is not null) respuesta += "\n\n" + MenuMarketplace(EsInmuebleMarketplace(ficha));
+            }
+            else if (anterior is not null && Regex.IsMatch(anterior.Mensaje, @"(?m)^\s*\d+\.\s+\*[^*]+\*\s*$"))
+                respuesta = anterior.Mensaje.StartsWith(respuesta, StringComparison.Ordinal) ? anterior.Mensaje : respuesta + "\n\n" + anterior.Mensaje;
+            await _repository.RegistrarMensaje(idConversacion, "IA", respuesta);
+            return new MotoConversacionResponseDto { IdConversacion = idConversacion, IdPublicacion = contextoActual?.IdPublicacion, Respuesta = respuesta, RequierePublicacion = false };
         }
 
         // Distinguir una búsqueda NUEVA de una consulta a la ficha anterior.
@@ -2047,7 +2088,7 @@ public class MotoConversacionService
             await _repository
                 .ActualizarContextoMarketplace(
                     idConversacion,
-                    idContexto);
+                    idContexto, "MARKETPLACE_LISTA");
 
             var respuesta =
                 await ConstruirRespuestaPublicacionesMarketplace(
@@ -2133,7 +2174,8 @@ public class MotoConversacionService
         ProcesarPublicacionMarketplace(
             int idConversacion,
             int idPublicacion,
-            string? mensajeCliente)
+            string? mensajeCliente,
+            string? accionMenu = null)
     {
         var publicacion =
             await _publicacionRepository
@@ -2166,24 +2208,43 @@ public class MotoConversacionService
             };
         }
 
+        var esMoto = await _repository.EsPublicacionMoto(publicacion.Id) != false;
         await _repository
             .ActualizarContextoMarketplace(
                 idConversacion,
-                publicacion.Id);
-
-        var respuesta = ConstruirRespuestaDetalleMarketplace(publicacion, mensajeCliente);
+                publicacion.Id, esMoto ? "MARKETPLACE_PRODUCTO" : "MARKETPLACE_MENU");
+        var esInmueble = !esMoto && EsInmuebleMarketplace(publicacion);
+        var respuesta = esMoto || esInmueble
+            ? ConstruirRespuestaDetalleMarketplace(publicacion, accionMenu ?? mensajeCliente)
+            : Texto("MARKETPLACE_PRODUCTO_FICHA", ("NOMBRE", publicacion.Titulo),
+                ("PRECIO", FormatearPrecioMarketplace(publicacion.Precio, publicacion.Moneda)),
+                ("DESCRIPCION", publicacion.Descripcion ?? ""), ("UBICACION", publicacion.Ubicacion ?? ""),
+                ("URL", $"https://www.tuvendedor.com.py/share/producto/{publicacion.Id}"));
 
         // Escrituras y títulos requieren documentación: no afirmamos que
         // un inmueble está listo para transferir sin constancia en la ficha.
-        var consultaNormalizada = NormalizarTexto(mensajeCliente ?? "");
-        var pideDocumentacion = EsConsultaDocumentacionInmueble(consultaNormalizada);
-        var pideVisita = EsSolicitudVisitaInmueble(consultaNormalizada);
-        if (pideDocumentacion || pideVisita)
+        var consultaNormalizada = NormalizarTexto(accionMenu ?? mensajeCliente ?? "");
+        var pideDocumentacion = (esMoto || esInmueble) && EsConsultaDocumentacionInmueble(consultaNormalizada);
+        var pideVisita = (esMoto || esInmueble) && EsSolicitudVisitaInmueble(consultaNormalizada);
+        var pideAsesor = !esMoto && consultaNormalizada.Contains("ASESOR");
+        if (esInmueble && !pideVisita && !pideDocumentacion && !pideAsesor &&
+            (consultaNormalizada.Contains("DETALLE") || ObtenerIndiceSeleccionMarketplace(mensajeCliente ?? "") is not null) &&
+            !string.IsNullOrWhiteSpace(publicacion.Descripcion))
+            respuesta += "\n\n" + publicacion.Descripcion.Trim();
+        if (!esMoto && !esInmueble)
+        {
+            if (ContieneAlgunaPalabra(consultaNormalizada, "FOTO", "IMAGEN", "VIDEO")) respuesta = Texto("MARKETPLACE_PRODUCTO_FOTOS", ("URL", $"https://www.tuvendedor.com.py/share/producto/{publicacion.Id}"));
+            else if (ContieneAlgunaPalabra(consultaNormalizada, "UBICACION", "DONDE QUEDA", "DIRECCION")) respuesta = Texto("MARKETPLACE_PRODUCTO_UBICACION", ("UBICACION", publicacion.Ubicacion ?? ""));
+            else if (ContieneAlgunaPalabra(consultaNormalizada, "PRECIO", "CUANTO CUESTA", "CUANTO SALE")) respuesta = Texto("MARKETPLACE_PRODUCTO_PRECIO", ("PRECIO", FormatearPrecioMarketplace(publicacion.Precio, publicacion.Moneda)));
+        }
+        if (!esMoto && !pideDocumentacion && !pideVisita && !pideAsesor)
+            respuesta += "\n\n" + MenuMarketplace(esInmueble);
+        if (pideDocumentacion || pideVisita || pideAsesor)
         {
             // Nunca confirmar documentación ni una visita de forma automática.
             // Queda en HUMANO para que el vendedor continúe desde WhatsApp.
             await _repository.CambiarModoConversacion(idConversacion, "HUMANO");
-            respuesta += "\n\nDejo esta consulta con un asesor de TuVendedor para continuar personalmente.";
+            respuesta += "\n\n" + (esMoto ? "Dejo esta consulta con un asesor de TuVendedor para continuar personalmente." : Texto("MARKETPLACE_DERIVACION"));
         }
 
         await _repository
@@ -2198,13 +2259,14 @@ public class MotoConversacionService
                 IdConversacion = idConversacion,
                 IdPublicacion = publicacion.Id,
                 TipoConsulta = "MARKETPLACE",
-                EstadoConsulta = (pideDocumentacion || pideVisita) ? "DERIVADO_HUMANO" : "CONSULTANDO",
+                EstadoConsulta = (pideDocumentacion || pideVisita || pideAsesor) ? "DERIVADO_HUMANO" : "CONSULTANDO",
                 MensajeCliente = mensajeCliente,
                 Respuesta = respuesta,
                 MotivoSeguimiento = pideDocumentacion
                     ? "Revisar documentación inmobiliaria en atención humana."
                     : pideVisita
                         ? "Cliente solicita coordinar una visita inmobiliaria. Atención humana."
+                        : pideAsesor ? "Cliente solicita atención humana de Marketplace."
                         : "Cliente consultó una publicación no-moto del Marketplace.",
                 EsEntradaCliente = false
             });
@@ -2257,29 +2319,21 @@ public class MotoConversacionService
             return null;
         }
 
-        var ids =
-            Regex.Matches(
-                    ultimoListado.Mensaje,
-                    @"/share/producto/(?<id>\d+)",
-                    RegexOptions.IgnoreCase)
-                .Select(
-                    m =>
-                        int.TryParse(
-                            m.Groups["id"].Value,
-                            out var id)
-                            ? id
-                            : 0)
-                .Where(id => id > 0)
-                .Distinct()
-                .ToList();
-
-        var posicion =
-            indice.Value - 1;
-
-        return posicion >= 0
-               && posicion < ids.Count
-            ? ids[posicion]
-            : null;
+        int? opcion = null;
+        foreach (var linea in ultimoListado.Mensaje.Split('\n'))
+        {
+            var encabezado = Regex.Match(linea, @"^\s*(?<n>\d+)\.\s+\*[^*]+\*\s*$");
+            if (encabezado.Success)
+            {
+                opcion = int.TryParse(encabezado.Groups["n"].Value, out var n) ? n : null;
+                continue;
+            }
+            var enlace = Regex.Match(linea, @"^\s*https?://(?:www\.)?tuvendedor\.com\.py/share/producto/(?<id>\d+)\s*$", RegexOptions.IgnoreCase);
+            if (!enlace.Success) continue;
+            if (opcion == indice && int.TryParse(enlace.Groups["id"].Value, out var id) && id > 0) return id;
+            opcion = null;
+        }
+        return null;
     }
 
 
@@ -2294,6 +2348,9 @@ public class MotoConversacionService
         {
             return null;
         }
+
+        var seleccion = Regex.Match(texto, @"^(?<n>\d{1,3})$|\b(?:OPCION|NUMERO|NRO)\s+(?<n>\d{1,3})\b|^(?:LA|EL)\s+(?<n>\d{1,3})$");
+        if (seleccion.Success && int.TryParse(seleccion.Groups["n"].Value, out var numero)) return numero;
 
         if (
             ContieneFrase(texto, "EL PRIMERO")
@@ -2486,6 +2543,7 @@ public class MotoConversacionService
             || texto.Contains("DETALLE")
             || texto.Contains("INFO")
             || texto.Contains("INFORMACION")
+            || texto.Contains("ASESOR")
             || texto.Contains("VENDEDOR")
             || texto.Contains("CONTACTO")
             || texto.Contains("PUBLICACION")
@@ -2757,6 +2815,15 @@ public class MotoConversacionService
 
     private static bool ContieneAlgunaPalabra(string texto, params string[] expresiones)
         => expresiones.Any(texto.Contains);
+
+    private string MenuMarketplace(bool inmueble) => Texto(
+        inmueble ? "MARKETPLACE_INMUEBLE_MENU" : "MARKETPLACE_PRODUCTO_MENU",
+        ("DETALLES", "1"), ("FOTOS", "2"), ("UBICACION", "3"), ("PRECIO", "4"),
+        (inmueble ? "VISITA" : "ASESOR", "5")).Trim();
+
+    private static bool EsInmuebleMarketplace(ProductoSharePreviewDto p) =>
+        InferirRubroBusquedaMarketplace(p.Categoria ?? "") is not null ||
+        InferirRubroBusquedaMarketplace(p.Titulo ?? "") is not null;
 
     private static bool EsConsultaDocumentacionInmueble(string texto) =>
         ContieneAlgunaPalabra(texto, "TITULO", "TRANSFERIR", "TRANSFERENCIA",
