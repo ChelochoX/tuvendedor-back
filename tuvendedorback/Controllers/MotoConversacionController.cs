@@ -77,7 +77,8 @@ public class MotoConversacionController
             // el propio flujo; nunca enviar ofertas calculadas cuando un
             // operador haya tomado el control del chat.
             var avisoDerivacion =
-                data.Respuesta.Contains("te paso con", StringComparison.OrdinalIgnoreCase)
+                data.AvisoDerivacionMarketplace
+                || data.Respuesta.Contains("te paso con", StringComparison.OrdinalIgnoreCase)
                 || data.Respuesta.Contains("te va a responder una persona", StringComparison.OrdinalIgnoreCase)
                 || data.Respuesta.Contains("Tu consulta queda para atención personal", StringComparison.OrdinalIgnoreCase);
             if (!avisoDerivacion)

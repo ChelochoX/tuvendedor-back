@@ -13,6 +13,10 @@ public class MotoConversacionResponseDto
     public string Respuesta { get; set; } = string.Empty;
 
     public bool RequierePublicacion { get; set; }
+
+    // Marca interna de esta respuesta, no parte del contrato HTTP.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool AvisoDerivacionMarketplace { get; set; }
 }
 
 

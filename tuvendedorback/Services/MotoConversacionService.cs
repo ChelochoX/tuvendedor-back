@@ -2239,12 +2239,17 @@ public class MotoConversacionService
         }
         if (!esMoto && !pideDocumentacion && !pideVisita && !pideAsesor)
             respuesta += "\n\n" + MenuMarketplace(esInmueble);
+        var avisoDerivacionMarketplace = !esMoto && (pideDocumentacion || pideVisita || pideAsesor);
         if (pideDocumentacion || pideVisita || pideAsesor)
         {
             // Nunca confirmar documentación ni una visita de forma automática.
             // Queda en HUMANO para que el vendedor continúe desde WhatsApp.
+            // Resolver el aviso editable antes de cambiar el modo.
+            if (avisoDerivacionMarketplace)
+                respuesta = Texto("MARKETPLACE_DERIVACION");
             await _repository.CambiarModoConversacion(idConversacion, "HUMANO");
-            respuesta += "\n\n" + (esMoto ? "Dejo esta consulta con un asesor de TuVendedor para continuar personalmente." : Texto("MARKETPLACE_DERIVACION"));
+            if (esMoto)
+                respuesta += "\n\nDejo esta consulta con un asesor de TuVendedor para continuar personalmente.";
         }
 
         await _repository
@@ -2278,6 +2283,7 @@ public class MotoConversacionService
             Marca = null,
             Modelo = null,
             Respuesta = respuesta,
+            AvisoDerivacionMarketplace = avisoDerivacionMarketplace,
             RequierePublicacion = false
         };
     }
