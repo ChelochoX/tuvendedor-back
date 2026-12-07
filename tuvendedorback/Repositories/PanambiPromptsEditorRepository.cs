@@ -21,6 +21,14 @@ public sealed class PanambiPromptsEditorRepository
         public int? IdUsuario { get; set; }
     }
 
+    public async Task<VersionPrompt?> ObtenerVersionPublicada(string codigo)
+    {
+        using var conn = _conexion.CreateSqlConnection();
+        return await conn.QueryFirstOrDefaultAsync<VersionPrompt>(@"
+SELECT TOP (1) Id, Codigo, Version, Contenido, Estado, FechaCreacionUtc, IdUsuario
+FROM dbo.PanambiPromptsEditor WHERE Codigo=@codigo AND Estado='PUBLICADO' ORDER BY Version DESC;", new { codigo });
+    }
+
     public async Task<string?> ObtenerPublicado(string codigo)
     {
         using var conn = _conexion.CreateSqlConnection();

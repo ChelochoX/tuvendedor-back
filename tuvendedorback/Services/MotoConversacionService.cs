@@ -449,6 +449,16 @@ public class MotoConversacionService
             return RespuestaCierre(idConversacion, respuestaDesistimiento);
         }
 
+        // El flujo inmobiliario publicado tiene prioridad sobre el router general.
+        // Las bajas, desistimientos explícitos, modo humano y solicitudes activas siguen protegidos.
+        var contextoInm = await _repository.ObtenerContextoActual(idConversacion);
+        if (!idPublicacionExplicita.HasValue && contextoInm?.IdPublicacion is int inmuebleId &&
+            contextoInm.PasoActual?.StartsWith(FlujoInmobiliario.Prefijo, StringComparison.Ordinal) == true)
+        {
+            var fichaInm = await _publicacionRepository.ObtenerPublicacionMarketplaceParaIA(inmuebleId);
+            return await EjecutarFlujoInmobiliario(idConversacion, inmuebleId, fichaInm, request.Mensaje, contextoInm.PasoActual);
+        }
+
         // Si esa oportunidad ya fue cerrada, no responder a «gracias»,
         // «hola», «no» ni a mensajes sin intención nueva de compra.
         // Una publicación nueva o interés explícito sí puede abrir otra consulta.
@@ -2209,6 +2219,9 @@ public class MotoConversacionService
         }
 
         var esMoto = await _repository.EsPublicacionMoto(publicacion.Id) != false;
+        if (!esMoto && EsInmuebleMarketplace(publicacion) &&
+            await _editorPrompts.ObtenerVersionPublicada(FlujoInmobiliario.Codigo) is not null)
+            return await EjecutarFlujoInmobiliario(idConversacion, publicacion.Id, publicacion, mensajeCliente, null);
         await _repository
             .ActualizarContextoMarketplace(
                 idConversacion,
@@ -2756,6 +2769,80 @@ public class MotoConversacionService
         return sb.ToString().Trim();
     }
 
+
+    private static string NormalizarOpcionInmobiliaria(string texto) =>
+        Regex.Replace(Regex.Replace(NormalizarTexto(texto), @"[^\p{L}\p{N}\s]", " "), @"\s+", " ").Trim();
+
+    private async Task<MotoConversacionResponseDto> EjecutarFlujoInmobiliario(
+        int idConversacion, int idPublicacion, ProductoSharePreviewDto? ficha, string? entrada, string? paso)
+    {
+        var partes = paso?.Split(':');
+        var version = partes?.Length == 3 && int.TryParse(partes[1], out var v)
+            ? await _editorPrompts.ObtenerVersion(FlujoInmobiliario.Codigo, v)
+            : await _editorPrompts.ObtenerVersionPublicada(FlujoInmobiliario.Codigo);
+        if (version == null || !FlujoInmobiliario.TryParse(version.Contenido, out var flujo, out _))
+            throw new InvalidOperationException("Configuración inmobiliaria no disponible.");
+        var nodo = flujo.Nodos.First(x => x.Id == flujo.Inicio);
+        var preferencia = "";
+        var invalido = false;
+        if (partes?.Length == 3)
+        {
+            nodo = flujo.Nodos.First(x => x.Id == partes[2]);
+            var texto = (entrada ?? "").Trim();
+            if (nodo.Accion == "CAPTURAR")
+            {
+                // Las salidas de la captura también son configurables desde pantalla.
+                var normal = NormalizarOpcionInmobiliaria(texto);
+                var salida = nodo.Opciones.Where(o => normal.Length > 0 &&
+                    (NormalizarOpcionInmobiliaria(o.Texto) == normal || o.Alias.Split('\n').Any(a => NormalizarOpcionInmobiliaria(a.Trim()) == normal))).ToList();
+                if (int.TryParse(texto, out var seleccion) && seleccion >= 1 && seleccion <= nodo.Opciones.Count)
+                    nodo = flujo.Nodos.First(x => x.Id == nodo.Opciones[seleccion - 1].Destino);
+                else if (salida.Count == 1) nodo = flujo.Nodos.First(x => x.Id == salida[0].Destino);
+                // Solo aceptar una preferencia temporal, no conversación abierta.
+                else if (texto.Length <= 180 && Regex.IsMatch(NormalizarTexto(texto), @"\b(LUNES|MARTES|MIERCOLES|JUEVES|VIERNES|SABADO|DOMINGO|HOY|MANANA|TARDE|NOCHE|MEDIODIA)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b\d{1,2}/\d{1,2}\b"))
+                { preferencia = texto; nodo = flujo.Nodos.First(x => x.Id == nodo.Siguiente); }
+                else invalido = true;
+            }
+            else
+            {
+                FlujoInmobiliario.Opcion? opcion = null;
+                if (int.TryParse(texto, out var numero) && numero >= 1 && numero <= nodo.Opciones.Count)
+                    opcion = nodo.Opciones[numero - 1];
+                else
+                {
+                    var normal = NormalizarOpcionInmobiliaria(texto);
+                    var coincidencias = nodo.Opciones.Where(o => normal.Length > 0 &&
+                        (NormalizarOpcionInmobiliaria(o.Texto) == normal || o.Alias.Split('\n').Any(a => NormalizarOpcionInmobiliaria(a.Trim()) == normal))).ToList();
+                    if (coincidencias.Count == 1) opcion = coincidencias[0];
+                }
+                if (opcion == null) invalido = true;
+                else nodo = flujo.Nodos.First(x => x.Id == opcion.Destino);
+            }
+        }
+        var datos = new Dictionary<string, string> {
+            ["NOMBRE"] = ficha?.Titulo ?? "", ["PRECIO"] = ficha != null && ficha.Precio > 0 ? FormatearPrecioMarketplace(ficha.Precio, ficha.Moneda) : "",
+            ["MEDIDAS"] = ExtraerMedidasPublicadas(ficha?.Descripcion), ["UBICACION"] = ficha?.Ubicacion ?? "",
+            ["URL"] = ficha != null ? $"https://www.tuvendedor.com.py/share/producto/{ficha.Id}" : "", ["PREFERENCIA"] = preferencia
+        };
+        string Render(string t) => Regex.Replace(t, @"\{([^{}]+)\}", m => datos.TryGetValue(m.Groups[1].Value, out var valor) ? valor : "");
+        var faltante = nodo.Accion switch { "PRECIO" => datos["PRECIO"] == "", "MEDIDAS" => datos["MEDIDAS"] == "", "UBICACION" => string.IsNullOrWhiteSpace(datos["UBICACION"]), "FOTOS" => string.IsNullOrWhiteSpace(ficha?.ImagenUrl), _ => false };
+        var respuesta = ficha == null ? Render(flujo.Inactivo) : Render(invalido ? nodo.Invalido : faltante ? nodo.SinDato : nodo.Mensaje);
+        if (ficha != null && nodo.Opciones.Count > 0)
+            respuesta += "\n\n" + string.Join("\n", nodo.Opciones.Select((o,i) => $"{i+1}. {o.Texto}"));
+        var humano = ficha != null && nodo.Accion == "HUMANO" && !invalido;
+        var fin = ficha == null || nodo.Accion == "FIN" || humano;
+        await _repository.ActualizarContextoMarketplace(idConversacion, fin ? null : idPublicacion,
+            fin ? "MARKETPLACE_PRODUCTO" : $"{FlujoInmobiliario.Prefijo}{version.Version}:{nodo.Id}");
+        await _repository.RegistrarMensaje(idConversacion, "IA", respuesta);
+        if (humano) await _repository.CambiarModoConversacion(idConversacion, "HUMANO");
+        await RegistrarInteresadoSeguro(new InteresadoWhatsAppEventoRequest {
+            IdConversacion = idConversacion, IdPublicacion = idPublicacion, TipoConsulta = "MARKETPLACE",
+            EstadoConsulta = humano ? "DERIVADO_HUMANO" : "CONSULTANDO", MensajeCliente = entrada,
+            Respuesta = respuesta, MotivoSeguimiento = humano ? "Derivación inmobiliaria. " + preferencia : "Consulta inmobiliaria guiada.", EsEntradaCliente = false
+        });
+        return new MotoConversacionResponseDto { IdConversacion = idConversacion, IdPublicacion = idPublicacion,
+            Respuesta = respuesta, AvisoDerivacionMarketplace = humano, RequierePublicacion = false };
+    }
 
     private string ConstruirRespuestaDetalleMarketplace(
         ProductoSharePreviewDto publicacion,

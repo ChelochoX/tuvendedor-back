@@ -4,6 +4,7 @@ using tuvendedorback.Common;
 using tuvendedorback.Repositories;
 using tuvendedorback.Repositories.Interfaces;
 using System.Text.RegularExpressions;
+using tuvendedorback.Services;
 
 namespace tuvendedorback.Controllers;
 
@@ -17,6 +18,7 @@ public sealed class AdminPromptsPanambiController : ControllerBase
     private sealed record ExtraPrompt(string Codigo, string Titulo, string Descripcion, string Categoria, string Contenido);
     private static readonly ExtraPrompt[] Extras =
     {
+        new(FlujoInmobiliario.Codigo, "Flujo comercial inmobiliario", "Configurá mensajes, opciones y destinos desde el editor visual.", "INMOBILIARIA", ""),
         new("SOLICITUD_DOMICILIO_PEDIR", "Solicitar domicilio del titular",
             "Pregunta ciudad, barrio y calle/referencia en un solo mensaje. No mencionar controles internos.",
             "SOLICITUD", "Gracias. Pasame tu domicilio: ciudad, barrio y calle o referencia, en un solo mensaje."),
@@ -103,6 +105,8 @@ public sealed class AdminPromptsPanambiController : ControllerBase
             return BadRequest(new { message = "Los textos legales de autorización no se editan desde este panel." });
         if (!CodigoValido(codigo) || string.IsNullOrWhiteSpace(request.Contenido) || request.Contenido.Length > 30000)
             return BadRequest(new { message = "Código inválido o contenido vacío/demasiado largo (máximo 30.000 caracteres)." });
+        if (codigo == FlujoInmobiliario.Codigo && !FlujoInmobiliario.TryParse(request.Contenido, out _, out var errorFlujo))
+            return BadRequest(new { message = errorFlujo });
         // Variables de contexto necesarias para mantener un enrutamiento determinista.
         if (codigo == "CONVERSACION_ROUTER_BASE" &&
             (!request.Contenido.Contains("{MARCAS_PERMITIDAS}") ||
@@ -134,6 +138,8 @@ public sealed class AdminPromptsPanambiController : ControllerBase
         if (!CodigoValido(codigo) || request.Version < 1) return BadRequest(new { message = "Versión inválida" });
         var previa = await _prompts.ObtenerVersion(codigo, request.Version);
         if (previa is null) return NotFound(new { message = "Versión no encontrada" });
+        if (codigo == FlujoInmobiliario.Codigo && !FlujoInmobiliario.TryParse(previa.Contenido, out _, out var errorFlujo))
+            return BadRequest(new { message = errorFlujo });
         if (!MenuMarketplaceValido(codigo, previa.Contenido))
             return BadRequest(new { message = "La versión no conserva las variables obligatorias del menú." });
         try
