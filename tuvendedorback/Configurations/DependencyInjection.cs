@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IDescuentoContadoMotoRepository, DescuentoContadoMotoRepository>();
         services.AddScoped<IContadoMotoGestionRepository, ContadoMotoGestionRepository>();
         services.AddScoped<ISeguimientoWhatsappRepository, SeguimientoWhatsappRepository>();
+        services.AddScoped<SeguimientoInmobiliarioRepository>();
 
         services.AddScoped<ProspeccionRepository>();
 
@@ -95,6 +96,9 @@ public static class DependencyInjection
         services.AddHttpClient<ISeguimientoWhatsappSender, SeguimientoWhatsappSender>();
         services.AddHttpClient<tuvendedorback.Controllers.CanalesWhatsappController>();
         services.AddHostedService<SeguimientoWhatsappBackgroundService>();
+        services.AddScoped<SeguimientoInmobiliarioService>();
+        services.AddHttpClient<SeguimientoInmobiliarioSender>(client => client.Timeout = TimeSpan.FromSeconds(45));
+        services.AddHostedService<SeguimientoInmobiliarioBackgroundService>();
 
         services.AddHttpClient<GoogleProspeccionReader>();
         services.AddScoped<ProspeccionService>();
