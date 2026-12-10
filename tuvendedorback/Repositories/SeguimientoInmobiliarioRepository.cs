@@ -121,7 +121,11 @@ WHERE (@IdConversacion IS NULL OR c.Id=@IdConversacion)
  -- no reiniciar automáticamente la secuencia para esa propiedad.
  AND NOT EXISTS (SELECT 1 FROM dbo.SeguimientoInmobiliarioEnvios e
     WHERE e.Telefono=tel.Telefono AND e.IdPublicacion=p.Id AND (@IdReserva IS NULL OR e.Id<>@IdReserva)
-    AND (e.IdMensajeCliente<>cliente.Id OR e.IdMensajeIA<>ultimo.Id OR e.VersionConfig<>@Version OR e.Estado<>'ENVIADO'))
+    AND (e.IdMensajeCliente<>cliente.Id OR e.IdMensajeIA<>ultimo.Id OR e.VersionConfig<>@Version OR e.Estado<>'ENVIADO')
+    -- Solo en prueba: una consulta nueva posterior a una cancelación confirmada
+    -- puede iniciar otra prueba. Nunca se repite el mismo mensaje ni una entrega incierta.
+    AND NOT (@SoloPrueba=1 AND e.Modo='PRUEBA' AND e.Estado='CANCELADO'
+        AND e.IdMensajeCliente<cliente.Id AND e.FechaIntento<cliente.Fecha))
  ORDER BY COALESCE(anteriores.UltimoEnvio,ultimo.Fecha), c.Id;";
         var datos = await conn.QueryAsync<CandidatoSeguimientoInmobiliario>(sql, new {
             Limite = limite, IdConversacion = idConversacion, IdReserva = idReserva, Version = version,
