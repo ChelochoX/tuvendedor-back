@@ -12,6 +12,13 @@ var config = new ConfiguracionSeguimientoInmobiliario { Activo = true, Modo = "S
 var candidato = new CandidatoSeguimientoInmobiliario { IdPublicacion=12, Propiedad="Terreno", PasoActual="INM:1:precio", Telefono="595981234567", Identificador="595981234567", UltimoTextoIA="Precio", MensajeCliente="Precio", FechaIA=new(2026,12,8,10,0,0) };
 void Verificar(bool condicion,string nombre) { if (!condicion) throw new Exception(nombre); Console.WriteLine("OK " + nombre); }
 Verificar(ReglasSeguimientoInmobiliario.Validar(config,flujo,1)==null,"configuración válida");
+config.Modo = "REAL"; config.DesdeReal = new(2026,12,10);
+Verificar(ReglasSeguimientoInmobiliario.Validar(config,flujo,1)!=null,"históricos bloqueados por defecto");
+config.IncluirHistoricos = true;
+Verificar(ReglasSeguimientoInmobiliario.Validar(config,flujo,1)==null,"históricos autorizados desde fecha seleccionada");
+config.DesdeReal = null;
+Verificar(ReglasSeguimientoInmobiliario.Validar(config,flujo,1)!=null,"activación real sigue requerida");
+config.IncluirHistoricos = false; config.Modo = "SIMULACION";
 Verificar(ReglasSeguimientoInmobiliario.Validar(config,flujo,2)!=null,"versión de flujo distinta bloqueada");
 Verificar(!ReglasSeguimientoInmobiliario.EtapaPermitida(flujo.Nodos[1]),"captura de visita excluida");
 var primero=ReglasSeguimientoInmobiliario.Planificar(config,flujo,candidato)!;

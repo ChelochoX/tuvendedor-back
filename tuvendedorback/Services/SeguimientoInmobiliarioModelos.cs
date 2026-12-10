@@ -11,6 +11,7 @@ public sealed class ConfiguracionSeguimientoInmobiliario
     public string Modo { get; set; } = "SIMULACION";
     public DateTime? FechaDesde { get; set; }
     public DateTime? DesdeReal { get; set; }
+    public bool IncluirHistoricos { get; set; }
     public string HoraInicio { get; set; } = "09:00";
     public string HoraFin { get; set; } = "19:00";
     public int SeparacionMinutos { get; set; } = 5;
@@ -62,7 +63,7 @@ public static class ReglasSeguimientoInmobiliario
             return "Seleccioná las etapas, la fecha de elegibilidad y al menos un paso activo.";
         if (c.Modo == "PRUEBA" && c.Activo && (Numeros(c).Length == 0 || Numeros(c).Length > 20 || Numeros(c).Any(n => !Regex.IsMatch(n, @"^5959\d{8}$"))))
             return "Ingresá hasta 20 celulares de prueba autorizados, en formato 5959XXXXXXXX.";
-        if (c.Modo == "REAL" && c.Activo && (!c.DesdeReal.HasValue || c.FechaDesde < c.DesdeReal)) return "La fecha de elegibilidad real no puede ser anterior a la activación.";
+        if (c.Modo == "REAL" && c.Activo && (!c.DesdeReal.HasValue || (!c.IncluirHistoricos && c.FechaDesde < c.DesdeReal))) return "La fecha de elegibilidad real no puede ser anterior a la activación.";
         foreach (var r in c.Reglas)
         {
             if (r.DemoraUnidad is not ("MINUTO" or "HORA" or "DIA") || r.DemoraValor < 1 || r.DemoraValor > 43200 || r.Minutos > 43200)

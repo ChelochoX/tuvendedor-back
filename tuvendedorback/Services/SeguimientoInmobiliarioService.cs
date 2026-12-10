@@ -60,13 +60,15 @@ public sealed class SeguimientoInmobiliarioService
         var ahora = await _repo.Ahora(conn, tx);
         if (config.Activo && (config.Modo is "PRUEBA" or "REAL") && !confirmarEnvios)
             throw new ArgumentException("Confirmá expresamente la habilitación de envíos WhatsApp.");
+        if (config.Activo && config.Modo == "REAL" && config.IncluirHistoricos && !config.FechaDesde.HasValue)
+            throw new ArgumentException("Seleccioná desde qué fecha incluir conversaciones anteriores.");
         if (config.Activo && !config.FechaDesde.HasValue) config.FechaDesde = ahora;
-        // El servidor, no el navegador, determina el piso de elegibilidad real.
+        // Sin autorización histórica se conserva el piso de activación del servidor.
         if (config.Activo && config.Modo == "REAL")
         {
             var inicioReal = previa is { Activo: true, Modo: "REAL", DesdeReal: not null } ? previa.DesdeReal.Value : ahora;
             config.DesdeReal = inicioReal;
-            if (!config.FechaDesde.HasValue || config.FechaDesde.Value < inicioReal) config.FechaDesde = inicioReal;
+            if (!config.IncluirHistoricos && (!config.FechaDesde.HasValue || config.FechaDesde.Value < inicioReal)) config.FechaDesde = inicioReal;
         }
         else config.DesdeReal = null;
         var error = ReglasSeguimientoInmobiliario.Validar(config, flujo, versionFlujo);
