@@ -100,14 +100,17 @@ WHERE (@IdConversacion IS NULL OR c.Id=@IdConversacion)
  AND i.IdModeloProducto IS NULL AND ctx.IdModeloProductoActual IS NULL
  AND UPPER(ISNULL(i.EstadoConsulta,'')) IN ('CONSULTANDO','COTIZADO','SIN_RESPUESTA')
  AND ISNULL(i.NoContactarWhatsapp,0)=0
- AND ISNULL(i.MotivoSeguimiento,'') IN (N'',N'Seguimiento comercial de consulta por WhatsApp.',N'Consulta inmobiliaria guiada.')
+ AND (ISNULL(i.MotivoSeguimiento,'') IN (N'',N'Seguimiento comercial de consulta por WhatsApp.',N'Consulta inmobiliaria guiada.')
+      OR (@MenuAnterior=1 AND ctx.PasoActual='MARKETPLACE_MENU' AND UPPER(LTRIM(RTRIM(ISNULL(p.Categoria,''))))='INMUEBLES'
+          AND i.MotivoSeguimiento=N'Cliente consultó una publicación no-moto del Marketplace.'))
  AND LEN(tel.Telefono)=12 AND tel.Telefono LIKE '5959%' AND tel.Telefono NOT LIKE '%[^0-9]%'
  AND (@SoloPrueba=0 OR tel.Telefono IN @Numeros)
  AND UPPER(p.Estado)='ACTIVO' AND UPPER(p.CanalPublicacion)='MARKETPLACE'
  AND UPPER(ISNULL(p.Categoria,'')) NOT LIKE '%MOTO%'
  AND NOT EXISTS (SELECT 1 FROM dbo.PublicacionModeloProducto pm JOIN dbo.ModelosProducto mp ON mp.Id=pm.IdModeloProducto
     WHERE pm.IdPublicacion=p.Id AND UPPER(pm.Estado)='ACTIVO' AND UPPER(ISNULL(mp.Rubro,''))='MOTO')
- AND ctx.PasoActual IN @Pasos
+ AND (ctx.PasoActual IN @Pasos OR (@MenuAnterior=1 AND ctx.PasoActual='MARKETPLACE_MENU'
+     AND UPPER(LTRIM(RTRIM(ISNULL(p.Categoria,''))))='INMUEBLES'))
  AND cliente.Fecha>=@FechaDesde AND ultimo.Id>cliente.Id AND UPPER(ultimo.Emisor)='IA'
  AND anteriores.Enviados<@Activos
  -- Una baja global o una consulta nueva por el mismo número prevalecen siempre.
@@ -131,6 +134,7 @@ WHERE (@IdConversacion IS NULL OR c.Id=@IdConversacion)
             Limite = limite, IdConversacion = idConversacion, IdReserva = idReserva, Version = version,
             FechaDesde = c.FechaDesde.Value, Activos = activos,
             Pasos = c.Etapas.Select(e => $"{FlujoInmobiliario.Prefijo}{c.VersionFlujo}:{e}").ToArray(),
+            MenuAnterior = ReglasSeguimientoInmobiliario.AdmiteMenuAnterior(c) ? 1 : 0,
             SoloPrueba = c.Modo == "PRUEBA" ? 1 : 0, Numeros = ReglasSeguimientoInmobiliario.Numeros(c)
         });
         return datos.ToList();

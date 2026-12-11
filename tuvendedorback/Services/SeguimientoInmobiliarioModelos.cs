@@ -12,6 +12,7 @@ public sealed class ConfiguracionSeguimientoInmobiliario
     public DateTime? FechaDesde { get; set; }
     public DateTime? DesdeReal { get; set; }
     public bool IncluirHistoricos { get; set; }
+    public bool IncluirMenuAnterior { get; set; }
     public string HoraInicio { get; set; } = "09:00";
     public string HoraFin { get; set; } = "19:00";
     public int SeparacionMinutos { get; set; } = 5;
@@ -35,6 +36,9 @@ public sealed class ReglaSeguimientoInmobiliario
 
 public static class ReglasSeguimientoInmobiliario
 {
+    public const string MenuAnterior = "MARKETPLACE_MENU";
+    public static bool AdmiteMenuAnterior(ConfiguracionSeguimientoInmobiliario c) =>
+        c.IncluirMenuAnterior && (c.Modo is "SIMULACION" or "PRUEBA" || (c.Modo == "REAL" && c.IncluirHistoricos));
     public static readonly string[] Variables = { "propiedad", "ubicacion", "url", "cliente" };
     public static bool EtapaPermitida(FlujoInmobiliario.Nodo n) =>
         (n.Accion is "MENU" or "PRECIO" or "MEDIDAS" or "UBICACION" or "FOTOS") && n.Opciones.Count > 0;
@@ -107,23 +111,39 @@ public static class ReglasSeguimientoInmobiliario
             return dato;
         }).Trim();
         if (faltante) return null;
-        if (r.IncluirOpciones) mensaje += "\n\n" + string.Join("\n", nodo.Opciones.Select((o,i) => $"{i+1}. {o.Texto}"));
+        if (r.IncluirOpciones && c.PasoActual != MenuAnterior) mensaje += "\n\n" + string.Join("\n", nodo.Opciones.Select((o,i) => $"{i+1}. {o.Texto}"));
         return mensaje.Length is > 0 and <= 1000 ? mensaje : null;
     }
     public static PlanSeguimientoInmobiliario? Planificar(ConfiguracionSeguimientoInmobiliario config, FlujoInmobiliario flujo, CandidatoSeguimientoInmobiliario c)
     {
+        var legado = c.PasoActual == MenuAnterior;
         var partes = c.PasoActual.Split(':');
-        if (partes.Length != 3 || partes[0] != "INM" || !int.TryParse(partes[1], out var version) || version != config.VersionFlujo || !config.Etapas.Contains(partes[2]) || string.IsNullOrWhiteSpace(c.Propiedad) || string.IsNullOrWhiteSpace(c.Identificador) || string.IsNullOrWhiteSpace(c.UltimoTextoEnviado ?? c.UltimoTextoIA) ||
-            ReglasSeguimientoInmobiliario.Excluido(c.MensajeCliente, config.FrasesExcluir)) return null;
-        var nodo = flujo.Nodos.FirstOrDefault(n => n.Id == partes[2]);
-        if (nodo == null || !ReglasSeguimientoInmobiliario.EtapaPermitida(nodo)) return null;
+        if (string.IsNullOrWhiteSpace(c.Propiedad) || string.IsNullOrWhiteSpace(c.Identificador) || string.IsNullOrWhiteSpace(c.UltimoTextoEnviado ?? c.UltimoTextoIA) ||
+            Excluido(c.MensajeCliente, config.FrasesExcluir)) return null;
+        // El menú anterior no es compatible con los números del nuevo flujo.
+        // No alterar el contexto: enviar texto sin opciones y permitir que el
+        // cliente reingrese por el enlace de la publicación si está configurado.
+        string etapa;
+        if (legado)
+        {
+            if (!AdmiteMenuAnterior(config) || !config.Etapas.Contains(flujo.Inicio) ||
+                Normalizar(c.MensajeCliente) == "5") return null; // visita en el menú anterior
+            etapa = flujo.Inicio;
+        }
+        else
+        {
+            if (partes.Length != 3 || partes[0] != "INM" || !int.TryParse(partes[1], out var version) || version != config.VersionFlujo || !config.Etapas.Contains(partes[2])) return null;
+            etapa = partes[2];
+        }
+        var nodo = flujo.Nodos.FirstOrDefault(n => n.Id == etapa);
+        if (nodo == null || !EtapaPermitida(nodo) || (legado && nodo.Accion != "MENU")) return null;
         var reglas = config.Reglas.Select((r,i) => (Regla:r, Orden:i+1)).Where(x => x.Regla.Activo).ToArray();
         if (c.Enviados < 0 || c.Enviados >= reglas.Length || (c.Enviados > 0 && !c.UltimoEnvio.HasValue)) return null;
         var siguiente = reglas[c.Enviados];
         var texto = ReglasSeguimientoInmobiliario.Render(siguiente.Regla, nodo, c);
         if (texto == null) return null;
         var programado = (c.UltimoEnvio ?? c.FechaIA).AddMinutes(siguiente.Regla.Minutos);
-        return new(c, nodo.Id, siguiente.Orden, texto, programado);
+        return new(c, legado ? MenuAnterior : nodo.Id, siguiente.Orden, texto, programado);
     }
 }
 
