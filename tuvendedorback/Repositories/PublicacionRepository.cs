@@ -558,7 +558,22 @@ WHERE p.Estado = 'Activo'
   AND ISNULL(p.Titulo, '') COLLATE Latin1_General_CI_AI NOT LIKE '%publica tu negocio%'
   AND ISNULL(p.Titulo, '') COLLATE Latin1_General_CI_AI NOT LIKE '%marketplace y vitrina propia%'
   AND ISNULL(p.Titulo, '') COLLATE Latin1_General_CI_AI NOT LIKE '%promociona tu negocio%'
-  AND UPPER(ISNULL(p.Categoria, '')) NOT LIKE '%MOTO%'
+  -- Los autos comparten la categoría Vehículos/Motos y sí se buscan acá.
+  AND
+  (
+      UPPER(ISNULL(p.Categoria, '')) NOT LIKE '%MOTO%'
+      OR EXISTS
+      (
+          SELECT 1
+          FROM dbo.PublicacionModeloProducto pmp
+          INNER JOIN dbo.ModelosProducto mp
+              ON mp.Id = pmp.IdModeloProducto
+          WHERE pmp.IdPublicacion = p.Id
+            AND pmp.Estado = 'Activo'
+            AND mp.Estado = 'Activo'
+            AND UPPER(LTRIM(RTRIM(ISNULL(mp.Rubro, '')))) = 'AUTO'
+      )
+  )
   AND NOT EXISTS
   (
       SELECT 1
