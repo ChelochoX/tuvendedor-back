@@ -173,6 +173,15 @@ IF @IdPublicacion IS NOT NULL AND @IdModeloProducto IS NULL
        SELECT 1 FROM dbo.Publicaciones p
        WHERE p.Id = @IdPublicacion
          AND UPPER(ISNULL(p.Categoria, '')) LIKE '%MOTO%'
+         -- Los autos comparten la categoría Vehículos/Motos.
+         AND NOT EXISTS
+         (
+             SELECT 1
+             FROM dbo.PublicacionModeloProducto pmp
+             INNER JOIN dbo.ModelosProducto mp ON mp.Id = pmp.IdModeloProducto
+             WHERE pmp.IdPublicacion = p.Id AND pmp.Estado = 'Activo'
+               AND UPPER(LTRIM(RTRIM(ISNULL(mp.Rubro, '')))) = 'AUTO'
+         )
    )
 BEGIN
     SET @EsPublicacionOtroRubro = 1;

@@ -896,7 +896,20 @@ SELECT TOP (1)
                   AND mp.Estado = 'Activo'
                   AND UPPER(LTRIM(RTRIM(ISNULL(mp.Rubro, '')))) = 'MOTO'
             )
-            OR UPPER(ISNULL(p.Categoria, '')) LIKE '%MOTO%'
+            THEN 1
+            -- Los autos comparten la categoría Vehículos/Motos.
+            WHEN EXISTS
+            (
+                SELECT 1
+                FROM dbo.PublicacionModeloProducto pmp
+                INNER JOIN dbo.ModelosProducto mp
+                    ON mp.Id = pmp.IdModeloProducto
+                WHERE pmp.IdPublicacion = p.Id
+                  AND pmp.Estado = 'Activo'
+                  AND UPPER(LTRIM(RTRIM(ISNULL(mp.Rubro, '')))) = 'AUTO'
+            )
+            THEN 0
+            WHEN UPPER(ISNULL(p.Categoria, '')) LIKE '%MOTO%'
             THEN 1
             ELSE 0
         END

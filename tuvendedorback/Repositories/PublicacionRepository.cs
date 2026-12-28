@@ -1967,7 +1967,7 @@ ORDER BY Categoria;";
         if (!idModeloProducto.HasValue || idModeloProducto.Value <= 0)
         {
             throw new ReglasdeNegocioException(
-                "Para publicar una moto debe seleccionar el modelo exacto.");
+                "Para publicar un vehículo debe seleccionar el modelo exacto.");
         }
 
         const string sql = @"
@@ -1978,7 +1978,7 @@ INNER JOIN dbo.Marcas m
 WHERE mp.Id = @IdModeloProducto
   AND mp.Estado = 'Activo'
   AND m.Estado = 'Activo'
-  AND UPPER(LTRIM(RTRIM(mp.Rubro))) = 'MOTO';";
+  AND UPPER(LTRIM(RTRIM(mp.Rubro))) IN ('MOTO', 'AUTO');";
 
         var existe = await conn.ExecuteScalarAsync<int>(
             sql,
@@ -1991,7 +1991,7 @@ WHERE mp.Id = @IdModeloProducto
         if (existe == 0)
         {
             throw new ReglasdeNegocioException(
-                "El modelo de moto seleccionado no existe, está inactivo o no pertenece al rubro MOTO.");
+                "El modelo seleccionado no existe, está inactivo o no pertenece al rubro MOTO o AUTO.");
         }
     }
 
