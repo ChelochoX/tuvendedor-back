@@ -136,17 +136,13 @@ public class AuthController : ControllerBase
 
     [HttpPost("cambiar-clave")]
     [SwaggerOperation(Summary = "Permite a un usuario cambiar su contraseña")]
-    public async Task<IActionResult> CambiarClave([FromBody] CambiarClaveRequest request)
+    public IActionResult CambiarClave()
     {
-        _logger.LogInformation("Solicitud de cambio de clave recibida para: {EmailOrUser}",
-            request.Email ?? request.UsuarioLogin);
-
-        await _usuarioService.CambiarClave(request);
-
         return Ok(new Response<object>
         {
-            Success = true,
-            Data = new { Mensaje = "Contraseña actualizada correctamente." }
+            Success = false,
+            StatusCode = 503,
+            Message = "El cambio de contraseña está en pausa. Escribinos a soporte@tuvendedor.com.py y te ayudamos."
         });
     }
 
