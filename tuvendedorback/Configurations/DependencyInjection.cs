@@ -18,6 +18,7 @@ public static class DependencyInjection
     {
         // Marketplace
         services.AddScoped<IUsuariosRepository, UsuariosRepository>();
+        services.AddScoped<IPerfilUsuarioRepository, PerfilUsuarioRepository>();
         services.AddScoped<IPermisosRepository, PermisosRepository>();
         services.AddScoped<IPublicacionRepository, PublicacionRepository>();
         services.AddScoped<IClientesRepository, ClientesRepository>();
@@ -56,6 +57,7 @@ public static class DependencyInjection
     {
         // Marketplace
         services.AddScoped<IUsuarioService, UsuarioService>();
+        services.AddScoped<IPerfilUsuarioService, PerfilUsuarioService>();
         services.AddScoped<IPermisosService, PermisosService>();
         services.AddScoped<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IPublicacionService, PublicacionService>();
