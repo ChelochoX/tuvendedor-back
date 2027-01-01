@@ -40,7 +40,7 @@ public class ActualizarMiPerfilRequestValidator : AbstractValidator<ActualizarMi
             .MaximumLength(200).WithMessage("La dirección no puede tener más de 200 caracteres.");
 
         RuleFor(x => x.NombreNegocio)
-            .MaximumLength(100).WithMessage("El nombre del negocio no puede tener más de 100 caracteres.");
+            .MaximumLength(150).WithMessage("El nombre del negocio no puede tener más de 150 caracteres.");
 
         RuleFor(x => x.Ruc)
             .MaximumLength(20).WithMessage("El RUC no puede tener más de 20 caracteres.");

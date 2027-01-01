@@ -1,4 +1,4 @@
-﻿/*
+/*
   Perfil de usuario: PASO 2, APLICAR.
   Agranda solo las columnas de texto que hoy son más cortas de lo necesario.
   No crea ni borra columnas y no toca ningún dato. Si todo alcanza, no hace nada.
@@ -18,7 +18,7 @@ BEGIN TRY
     (N'Usuarios',   N'Telefono',       20),
     (N'Usuarios',   N'Ciudad',        100),
     (N'Usuarios',   N'Direccion',     200),
-    (N'Vendedores', N'NombreNegocio', 100),
+    (N'Vendedores', N'NombreNegocio', 150),
     (N'Vendedores', N'Ruc',            20),
     (N'Vendedores', N'Rubro',         100);
 

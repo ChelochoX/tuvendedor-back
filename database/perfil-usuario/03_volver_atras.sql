@@ -1,4 +1,4 @@
-﻿/*
+/*
   Perfil de usuario: VOLVER ATRÁS.
   Deja las columnas con el largo que tenían antes del paso 2.
   Si ya se guardó algún texto que no entraría, se frena sin cambiar nada.

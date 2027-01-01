@@ -1,4 +1,4 @@
-﻿/*
+/*
   Perfil de usuario: PASO 1, VERIFICAR.
   Solo lee, no cambia nada. Muestra cómo está cada columna que usa la pantalla
   y qué haría el paso 2.
@@ -12,7 +12,7 @@ INSERT INTO @Necesario (Tabla, Columna, Largo) VALUES
     (N'Usuarios',   N'Telefono',       20),
     (N'Usuarios',   N'Ciudad',        100),
     (N'Usuarios',   N'Direccion',     200),
-    (N'Vendedores', N'NombreNegocio', 100),
+    (N'Vendedores', N'NombreNegocio', 150),
     (N'Vendedores', N'Ruc',            20),
     (N'Vendedores', N'Rubro',         100);
 
